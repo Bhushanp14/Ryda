@@ -14,7 +14,9 @@ data class TrackingState(
     val currentLatitude: Double? = null,
     val currentLongitude: Double? = null,
     val recordedPointsCount: Int = 0,
-    val isSimulationMode: Boolean = false
+    val isSimulationMode: Boolean = false,
+    val gpsHealthState: GpsHealthState = GpsHealthState.HEALTHY,
+    val gpsHealthMessage: String = "GPS tracking active"
 ) {
     val totalDistanceKm: Double
         get() = totalDistanceMeters / 1000.0
