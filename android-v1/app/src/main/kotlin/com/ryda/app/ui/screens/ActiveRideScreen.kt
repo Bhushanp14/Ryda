@@ -48,6 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
+import com.ryda.app.core.models.GpsHealthState
 import com.ryda.app.core.models.Motorcycle
 import com.ryda.app.core.models.TrackingState
 import com.ryda.app.ui.components.RydaMetricCard
@@ -56,6 +61,7 @@ import com.ryda.app.ui.theme.BorderSubtle
 import com.ryda.app.ui.theme.CarbonDark
 import com.ryda.app.ui.theme.CrimsonRed
 import com.ryda.app.ui.theme.ElectricCyan
+import com.ryda.app.ui.theme.ForestGreen
 import com.ryda.app.ui.theme.HighVisLime
 import com.ryda.app.ui.theme.SafetyAmber
 import com.ryda.app.ui.theme.SurfaceCard
@@ -76,6 +82,7 @@ fun ActiveRideScreen(
     onCloseHud: () -> Unit
 ) {
     var showFinishDialog by remember { mutableStateOf(false) }
+    var showShortRideDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showBikeSelectDialog by remember { mutableStateOf(false) }
     var simulationToggled by remember { mutableStateOf(false) }
@@ -187,21 +194,87 @@ fun ActiveRideScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // GPS Accuracy status
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceCard)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (trackingState.isSimulationMode) "GPS: SIMULATED (EXCELLENT)"
-                               else "GPS ACCURACY: ±${String.format("%.1f", trackingState.gpsAccuracyMeters)} m",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                // GPS Health & Accuracy Indicator
+                when (trackingState.gpsHealthState) {
+                    GpsHealthState.INTERRUPTED -> {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = CarbonDark),
+                            border = BorderStroke(1.dp, CrimsonRed)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = CrimsonRed, modifier = Modifier.size(20.dp))
+                                Column {
+                                    Text("GPS SIGNAL INTERRUPTED", color = CrimsonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("RYDA hasn't received a location update for 30s. Your ride is still recording.", color = TextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    GpsHealthState.DEGRADED -> {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = CarbonDark),
+                            border = BorderStroke(1.dp, SafetyAmber)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Info, contentDescription = null, tint = SafetyAmber, modifier = Modifier.size(18.dp))
+                                Text("GPS SIGNAL WEAK (±${String.format("%.1f", trackingState.gpsAccuracyMeters)} m)", color = SafetyAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    GpsHealthState.RECOVERING -> {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = CarbonDark),
+                            border = BorderStroke(1.dp, ForestGreen)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(18.dp))
+                                Text("GPS SIGNAL RESTORED", color = ForestGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    GpsHealthState.HEALTHY -> {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceCard)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(ForestGreen))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (trackingState.isSimulationMode) "GPS: SIMULATED (EXCELLENT)"
+                                       else "GPS TRACKING ACTIVE (±${String.format("%.1f", trackingState.gpsAccuracyMeters)} m)",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -458,7 +531,11 @@ fun ActiveRideScreen(
                 Button(
                     onClick = {
                         showFinishDialog = false
-                        onFinishTracking()
+                        if (trackingState.elapsedTimeSeconds < 120) {
+                            showShortRideDialog = true
+                        } else {
+                            onFinishTracking()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SafetyAmber, contentColor = AsphaltBlack)
                 ) {
@@ -471,6 +548,28 @@ fun ActiveRideScreen(
                 }
             },
             containerColor = CarbonDark
+        )
+    }
+
+    if (showShortRideDialog) {
+        com.ryda.app.ui.components.ShortRideDialog(
+            elapsedTimeSeconds = trackingState.elapsedTimeSeconds,
+            distanceMeters = trackingState.totalDistanceMeters,
+            onContinueRide = {
+                showShortRideDialog = false
+                if (trackingState.isPaused) {
+                    onResumeTracking()
+                }
+            },
+            onDiscardRide = {
+                showShortRideDialog = false
+                onDiscardTracking()
+            },
+            onSaveAnyway = {
+                showShortRideDialog = false
+                onFinishTracking()
+            },
+            onDismissRequest = { showShortRideDialog = false }
         )
     }
 

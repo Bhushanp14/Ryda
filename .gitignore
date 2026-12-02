@@ -20,10 +20,14 @@ local.properties
 .env.*.local
 backend/.env
 landing/.env
+
+# Landing / Node build outputs
 node_modules/
 **/node_modules/
 dist/
 **/dist/
+
+# Local IDE / agent state
 .agents/
 .impeccable/
 .idea/

@@ -23,6 +23,9 @@ import com.ryda.app.MainActivity
 import com.ryda.app.core.database.RydaDatabaseHelper
 import com.ryda.app.core.location.GpsFilter
 import com.ryda.app.core.location.Haversine
+import android.os.PowerManager
+import android.os.SystemClock
+import com.ryda.app.core.models.GpsHealthState
 import com.ryda.app.core.models.GpsPoint
 import com.ryda.app.core.models.Ride
 import com.ryda.app.core.models.RideStatus
@@ -55,6 +58,43 @@ class RideTrackingService : Service() {
     private var sequenceNumber = 0L
     private var lastRecordedLocation: Location? = null
     private var lastMovingTimestamp: Long = 0L
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var lastLocationUpdateMonotonicMs = SystemClock.elapsedRealtime()
+    private var consecutiveRecoveryCount = 0
+
+    @Synchronized
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null || wakeLock?.isHeld == false) {
+                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                wakeLock = powerManager?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "RYDA:RideTracking"
+                )?.apply {
+                    setReferenceCounted(false)
+                    acquire(12 * 60 * 60 * 1000L) // 12-hour safety timeout
+                }
+                android.util.Log.i("RideTrackingService", "Partial WakeLock acquired (RYDA:RideTracking).")
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("RideTrackingService", "Failed to acquire WakeLock: ${e.message}")
+        }
+    }
+
+    @Synchronized
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+                android.util.Log.i("RideTrackingService", "Partial WakeLock released.")
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("RideTrackingService", "Failed to release WakeLock: ${e.message}")
+        } finally {
+            wakeLock = null
+        }
+    }
 
     companion object {
         const val CHANNEL_ID = "ryda_tracking_channel"
@@ -188,6 +228,8 @@ class RideTrackingService : Service() {
     }
 
     private fun recoverTracking(rideId: String) {
+        acquireWakeLock()
+        lastLocationUpdateMonotonicMs = SystemClock.elapsedRealtime()
         val existingRide = dbHelper.getRideById(rideId) ?: return
         val points = dbHelper.getPointsForRide(rideId)
         sequenceNumber = (points.maxOfOrNull { it.sequenceNumber } ?: 0L) + 1L
@@ -230,6 +272,9 @@ class RideTrackingService : Service() {
     ) {
         // Prevent duplicate active recording
         if (_trackingState.value.isTracking) return
+
+        acquireWakeLock()
+        lastLocationUpdateMonotonicMs = SystemClock.elapsedRealtime()
 
         // Prevent duplicate individual ride for the same Club Ride session
         if (clubRideSessionId != null) {
@@ -331,6 +376,33 @@ class RideTrackingService : Service() {
         val updatedMovingTime = if (isMoving) currentState.movingTimeSeconds + 2 else currentState.movingTimeSeconds
         val updatedAvgSpeed = if (updatedMovingTime > 0) (updatedDistance / updatedMovingTime) * 3.6 else 0.0
 
+        // GPS Recording Health Monitoring
+        lastLocationUpdateMonotonicMs = SystemClock.elapsedRealtime()
+
+        var nextHealthState = currentState.gpsHealthState
+        var nextHealthMessage = currentState.gpsHealthMessage
+
+        if (currentState.gpsHealthState == GpsHealthState.INTERRUPTED) {
+            nextHealthState = GpsHealthState.RECOVERING
+            consecutiveRecoveryCount = 1
+            nextHealthMessage = "GPS signal restored. Location tracking resumed."
+        } else if (currentState.gpsHealthState == GpsHealthState.RECOVERING) {
+            consecutiveRecoveryCount++
+            if (consecutiveRecoveryCount >= 3) {
+                nextHealthState = if (gpsPoint.accuracy > 25.0f) GpsHealthState.DEGRADED else GpsHealthState.HEALTHY
+                nextHealthMessage = if (nextHealthState == GpsHealthState.DEGRADED) "GPS signal weak. Accuracy is low." else "GPS tracking active"
+            }
+        } else {
+            consecutiveRecoveryCount = 0
+            if (gpsPoint.accuracy > 25.0f) {
+                nextHealthState = GpsHealthState.DEGRADED
+                nextHealthMessage = "GPS signal weak. Accuracy is low."
+            } else {
+                nextHealthState = GpsHealthState.HEALTHY
+                nextHealthMessage = "GPS tracking active"
+            }
+        }
+
         // Save point to local database
         dbHelper.insertGpsPoint(gpsPoint)
 
@@ -343,7 +415,9 @@ class RideTrackingService : Service() {
             gpsAccuracyMeters = gpsPoint.accuracy,
             currentLatitude = location.latitude,
             currentLongitude = location.longitude,
-            recordedPointsCount = currentState.recordedPointsCount + 1
+            recordedPointsCount = currentState.recordedPointsCount + 1,
+            gpsHealthState = nextHealthState,
+            gpsHealthMessage = nextHealthMessage
         )
 
         updateNotification()
@@ -356,8 +430,20 @@ class RideTrackingService : Service() {
                 delay(1000)
                 val state = _trackingState.value
                 if (state.isTracking && !state.isPaused) {
+                    val elapsedSinceLastLocMs = SystemClock.elapsedRealtime() - lastLocationUpdateMonotonicMs
+                    var newHealthState = state.gpsHealthState
+                    var newHealthMsg = state.gpsHealthMessage
+
+                    if (elapsedSinceLastLocMs >= 30_000L && state.gpsHealthState != GpsHealthState.INTERRUPTED && !state.isSimulationMode) {
+                        newHealthState = GpsHealthState.INTERRUPTED
+                        newHealthMsg = "GPS signal interrupted. RYDA hasn't received a location update for 30s."
+                        android.util.Log.w("RideTrackingService", "GPS update delayed by ${elapsedSinceLastLocMs / 1000}s. Setting health state to INTERRUPTED.")
+                    }
+
                     _trackingState.value = state.copy(
-                        elapsedTimeSeconds = state.elapsedTimeSeconds + 1
+                        elapsedTimeSeconds = state.elapsedTimeSeconds + 1,
+                        gpsHealthState = newHealthState,
+                        gpsHealthMessage = newHealthMsg
                     )
                     // Periodic update of ride in DB every 5 seconds for crash recovery
                     if (state.elapsedTimeSeconds % 5 == 0L) {
@@ -397,6 +483,7 @@ class RideTrackingService : Service() {
     }
 
     private fun finishTracking() {
+        releaseWakeLock()
         val state = _trackingState.value
         val rideId = state.currentRideId
 
@@ -430,6 +517,7 @@ class RideTrackingService : Service() {
     }
 
     private fun discardTracking() {
+        releaseWakeLock()
         val rideId = _trackingState.value.currentRideId
         stopLocationUpdates()
         simulationJob?.cancel()
@@ -593,6 +681,7 @@ class RideTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        releaseWakeLock()
         stopLocationUpdates()
         simulationJob?.cancel()
         timerJob?.cancel()

@@ -222,3 +222,43 @@ class AccountDeletionWebPageView(APIView):
 </body>
 </html>"""
         return HttpResponse(confirmation_html, content_type="text/html")
+
+
+from .models import BetaSignup
+from .serializers import BetaSignupSerializer
+
+
+class BetaSignupView(APIView):
+    """Public endpoint for RYDA Closed Beta tester registration and cohort count."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({'total_signups': BetaSignup.objects.count()})
+
+    def post(self, request):
+        serializer = BetaSignupSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+        email = data['email']
+
+        existing = BetaSignup.objects.filter(email=email).first()
+        if existing:
+            payload = BetaSignupSerializer(existing).data
+            payload['already_registered'] = True
+            return Response(payload, status=status.HTTP_200_OK)
+
+        signup = BetaSignup.objects.create(
+            name=data['name'],
+            email=email,
+            city=data.get('city', ''),
+            motorcycle=data.get('motorcycle', ''),
+            riding_style=data.get('riding_style') or 'Weekend Touring',
+            device=data.get('device', ''),
+            notes=data.get('notes', ''),
+            consent=data.get('consent', True),
+        )
+        payload = BetaSignupSerializer(signup).data
+        payload['already_registered'] = False
+        return Response(payload, status=status.HTTP_201_CREATED)
