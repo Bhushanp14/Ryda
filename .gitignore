@@ -15,7 +15,15 @@ backend/ryda_dev.sqlite3
 backend/__pycache__/
 local.properties
 .env
+**/.env
+.env.local
+.env.*.local
 backend/.env
+landing/.env
+node_modules/
+**/node_modules/
+dist/
+**/dist/
 .agents/
 .impeccable/
 .idea/
