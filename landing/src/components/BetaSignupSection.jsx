@@ -54,8 +54,7 @@ export default function BetaSignupSection() {
       city: city.trim(),
     }
 
-    const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-    const endpoint = API_BASE.includes('script.google.com') ? API_BASE : '/api/beta-signup'
+    const endpoint = '/api/beta-signup'
 
     try {
       const response = await fetch(endpoint, {
