@@ -56,3 +56,55 @@ class AccountDeletionTests(TestCase):
         })
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertContains(response, 'Request Received')
+
+
+class BetaSignupTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_create_beta_signup_returns_pass_id(self):
+        response = self.client.post('/api/v1/beta-signup/', {
+            'name': 'Rohan Mehta',
+            'email': 'Rohan.Mehta@Gmail.com',
+            'city': 'Pune',
+            'motorcycle': 'RE Himalayan 450',
+            'riding_style': 'Weekend Touring',
+            'device': 'Pixel 8',
+            'notes': 'Offline ghat tracking',
+            'consent': True,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.json()
+        self.assertTrue(data['pass_id'].startswith('RYDA-B1-'))
+        self.assertEqual(data['email'], 'rohan.mehta@gmail.com')
+        self.assertFalse(data['already_registered'])
+
+        # Duplicate email is idempotent and returns existing pass_id
+        dup = self.client.post('/api/v1/beta-signup/', {
+            'name': 'Rohan Mehta',
+            'email': 'rohan.mehta@gmail.com',
+            'consent': True,
+        }, format='json')
+        self.assertEqual(dup.status_code, status.HTTP_200_OK)
+        self.assertEqual(dup.json()['pass_id'], data['pass_id'])
+        self.assertTrue(dup.json()['already_registered'])
+
+        # Public GET only exposes total_signups count, never emails
+        summary = self.client.get('/api/v1/beta-signup/')
+        self.assertEqual(summary.status_code, status.HTTP_200_OK)
+        self.assertEqual(summary.json(), {'total_signups': 1})
+
+    def test_beta_signup_rejects_invalid_payload(self):
+        bad_email = self.client.post('/api/v1/beta-signup/', {
+            'name': 'Rider',
+            'email': 'not-an-email',
+            'consent': True,
+        }, format='json')
+        self.assertEqual(bad_email.status_code, status.HTTP_400_BAD_REQUEST)
+
+        no_consent = self.client.post('/api/v1/beta-signup/', {
+            'name': 'Rider',
+            'email': 'rider@example.com',
+            'consent': False,
+        }, format='json')
+        self.assertEqual(no_consent.status_code, status.HTTP_400_BAD_REQUEST)

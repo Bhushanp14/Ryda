@@ -16,3 +16,7 @@ backend/__pycache__/
 local.properties
 .env
 backend/.env
+
+# Landing page
+landing/node_modules/
+landing/dist/
