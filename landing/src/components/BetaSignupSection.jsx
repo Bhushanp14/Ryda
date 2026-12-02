@@ -1,5 +1,4 @@
-
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.\w+$/
 
@@ -17,15 +16,64 @@ export default function BetaSignupSection() {
     ct: false,
   })
 
+  const [stats, setStats] = useState(null)
+  const [statsLoading, setStatsLoading] = useState(true)
+  const [statsError, setStatsError] = useState('')
+
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const [spotsLeft, setSpotsLeft] = useState(37)
   const [consentMsg, setConsentMsg] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [sparks, setSparks] = useState([])
 
+  const applyServerStats = useCallback((payload) => {
+    if (!payload || typeof payload.registeredCount !== 'number') return false
+    const capacity =
+      typeof payload.capacity === 'number' && payload.capacity > 0
+        ? payload.capacity
+        : 100
+    const registeredCount = Math.max(0, Math.floor(payload.registeredCount))
+    const isFull = Boolean(payload.isFull) || registeredCount >= capacity
+    const remainingSpots = isFull ? 0 : Math.max(0, capacity - registeredCount)
+
+    setStats({
+      registeredCount,
+      capacity,
+      remainingSpots,
+      isFull,
+    })
+    return true
+  }, [])
+
+  const fetchBetaStats = useCallback(async () => {
+    setStatsLoading(true)
+    setStatsError('')
+    try {
+      const response = await fetch('/api/beta-stats', {
+        method: 'GET',
+        cache: 'no-store',
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || !result.success || !applyServerStats(result)) {
+        throw new Error(result.error || 'Unable to load live spot count.')
+      }
+    } catch (err) {
+      setStatsError(err.message || 'Unable to load live spot count.')
+    } finally {
+      setStatsLoading(false)
+    }
+  }, [applyServerStats])
+
+  useEffect(() => {
+    fetchBetaStats()
+  }, [fetchBetaStats])
+
+  const isFull = Boolean(stats?.isFull)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    if (isFull) return
 
     const nmOk = name.trim().length > 0
     const emOk = EMAIL_RE.test(email.trim())
@@ -54,10 +102,8 @@ export default function BetaSignupSection() {
       city: city.trim(),
     }
 
-    const endpoint = '/api/beta-signup'
-
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch('/api/beta-signup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -67,16 +113,45 @@ export default function BetaSignupSection() {
 
       const result = await response.json().catch(() => ({}))
 
-      const isSuccess = response.ok && (result.success === true || result.result === 'success' || result.status === 'success')
+      if (result.code === 'FULL' || result.status === 'full') {
+        if (!applyServerStats(result)) {
+          setStats({
+            registeredCount: 100,
+            capacity: 100,
+            remainingSpots: 0,
+            isFull: true,
+          })
+        }
+        return
+      }
+
+      if (result.code === 'DUPLICATE_EMAIL' || result.status === 'duplicate') {
+        applyServerStats(result)
+        setSubmitError(
+          result.error || 'This email is already registered on the RYDA beta list.'
+        )
+        return
+      }
+
+      const isSuccess =
+        response.ok &&
+        (result.success === true ||
+          result.result === 'success' ||
+          result.status === 'success')
 
       if (!isSuccess) {
         throw new Error(
-          result.error || result.message || 'Unable to submit your signup. Please try again.'
+          result.error ||
+            result.message ||
+            'Unable to submit your signup. Please try again.'
         )
       }
 
+      if (!applyServerStats(result)) {
+        fetchBetaStats()
+      }
+
       setSubmitted(true)
-      setSpotsLeft((prev) => Math.max(1, prev - 1))
 
       const generatedSparks = Array.from({ length: 30 }).map((_, idx) => ({
         id: idx,
@@ -86,7 +161,6 @@ export default function BetaSignupSection() {
 
       setSparks(generatedSparks)
       setTimeout(() => setSparks([]), 1000)
-
     } catch (error) {
       setSubmitError(
         error.message || 'Something went wrong. Please try again.'
@@ -102,17 +176,28 @@ export default function BetaSignupSection() {
       'I just joined the RYDA beta, the motorcycle ride tracker that works offline. Join me!'
     )
 
+  const badgeStatusText = statsLoading && !stats
+    ? 'CHECKING SPOTS…'
+    : stats
+      ? isFull
+        ? 'REGISTRATION CLOSED'
+        : `${stats.remainingSpots} SPOTS LEFT`
+      : '100 SPOTS CAP'
+
   return (
     <section className="ryda-section beta" id="beta">
       <div className="w">
         <div style={{ textAlign: 'center' }} className="rv">
           <div
             style={{ marginBottom: '1rem' }}
-            className="inline-flex items-center gap-2 rounded-full border border-[#FF6B35]/40 bg-[#FF6B35]/15 px-3.5 py-1.5 font-mono text-xs font-bold text-[#FF6B35]"
+            className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#FF6B35]/40 bg-[#FF6B35]/15 px-3.5 py-1.5 font-mono text-xs font-bold text-[#FF6B35]"
           >
             <span>⚡ LIMITED LAUNCH: ACCEPTING ONLY 100 BETA TESTERS</span>
-            <span className="rounded-md bg-[#FF6B35] px-2 py-0.5 text-[10px] text-[#0B0E14]">
-              {spotsLeft} SPOTS LEFT
+            <span
+              data-testid="beta-badge-status"
+              className="rounded-md bg-[#FF6B35] px-2 py-0.5 text-[10px] text-[#0B0E14]"
+            >
+              {badgeStatusText}
             </span>
           </div>
 
@@ -127,7 +212,42 @@ export default function BetaSignupSection() {
         </div>
 
         <div className="form-box rv" id="form" ref={formContainerRef}>
-          {!submitted ? (
+          {submitted ? (
+            <div className="ok" id="ok">
+              <h3>You’re on the grid</h3>
+              <p style={{ color: 'var(--m)' }}>
+                Watch your inbox for your beta invite. Bring a riding buddy.
+              </p>
+              <a
+                className="btn"
+                id="wa"
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Share on WhatsApp
+              </a>
+            </div>
+          ) : isFull ? (
+            <div className="ok" id="beta-closed" data-testid="beta-closed">
+              <h3 style={{ fontSize: 40, marginBottom: 14 }}>
+                We’re currently full!
+              </h3>
+              <p style={{ color: 'var(--t)', marginBottom: 10 }}>
+                We’ve reached our initial 100 beta tester limit.
+              </p>
+              <p style={{ color: 'var(--m)', marginBottom: 10 }}>
+                Thank you for your interest in RYDA!
+              </p>
+              <p style={{ color: 'var(--m)', marginBottom: 14 }}>
+                We’ll contact you by email as soon as more beta testing slots
+                become available.
+              </p>
+              <p style={{ color: 'var(--o)', fontWeight: 600 }}>
+                Keep riding. We’ll see you on the road!
+              </p>
+            </div>
+          ) : (
             <form id="f" onSubmit={handleSubmit} noValidate>
               <label className="field-lbl" htmlFor="nm">
                 Name
@@ -160,6 +280,7 @@ export default function BetaSignupSection() {
                   if (badFields.em) {
                     setBadFields((p) => ({ ...p, em: false }))
                   }
+                  if (submitError) setSubmitError('')
                 }}
               />
 
@@ -202,6 +323,7 @@ export default function BetaSignupSection() {
               {submitError && (
                 <p
                   role="alert"
+                  data-testid="beta-submit-error"
                   style={{ color: '#ef4444', fontSize: 13, marginTop: 8 }}
                 >
                   {submitError}
@@ -213,28 +335,16 @@ export default function BetaSignupSection() {
                   type="submit"
                   className="btn"
                   id="sub"
-                  disabled={submitting}
+                  disabled={submitting || (statsLoading && !stats)}
                 >
-                  {submitting ? 'Revving…' : 'Join the Beta'}
+                  {submitting
+                    ? 'Revving…'
+                    : statsLoading && !stats
+                      ? 'Checking spots…'
+                      : 'Join the Beta'}
                 </button>
               </div>
             </form>
-          ) : (
-            <div className="ok" id="ok">
-              <h3>You’re on the grid</h3>
-              <p style={{ color: 'var(--m)' }}>
-                Watch your inbox for your beta invite. Bring a riding buddy.
-              </p>
-              <a
-                className="btn"
-                id="wa"
-                href={waHref}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Share on WhatsApp
-              </a>
-            </div>
           )}
 
           {/* Spark particle burst */}
@@ -251,8 +361,42 @@ export default function BetaSignupSection() {
             />
           ))}
 
-          <div className="left">
-            ● <span id="spots">{spotsLeft}</span> / 100 beta spots left
+          <div className="left font-mono text-xs" data-testid="beta-live-counter">
+            {statsLoading && !stats ? (
+              <span>● Checking live registration spots…</span>
+            ) : stats ? (
+              isFull ? (
+                <span style={{ color: 'var(--o)' }}>
+                  ● {stats.registeredCount} / {stats.capacity} REGISTERED ·
+                  REGISTRATION CLOSED
+                </span>
+              ) : (
+                <span>
+                  ● {stats.registeredCount} / {stats.capacity} REGISTERED ·{' '}
+                  <strong style={{ color: 'var(--o)' }}>
+                    {stats.remainingSpots} SPOTS LEFT
+                  </strong>
+                </span>
+              )
+            ) : (
+              <span>
+                ● {statsError || 'Live spot count unavailable'}{' '}
+                <button
+                  type="button"
+                  onClick={fetchBetaStats}
+                  style={{
+                    color: 'var(--o)',
+                    textDecoration: 'underline',
+                    background: 'none',
+                    border: 0,
+                    cursor: 'pointer',
+                    font: 'inherit',
+                  }}
+                >
+                  Retry
+                </button>
+              </span>
+            )}
           </div>
         </div>
       </div>
