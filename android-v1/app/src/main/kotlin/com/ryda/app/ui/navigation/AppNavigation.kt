@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -746,8 +747,8 @@ fun AppNavigation() {
                     FloatingActionButton(
                         onClick = { showBetaFeedback = true },
                         modifier = Modifier.padding(bottom = 72.dp),
-                        containerColor = SafetyAmber,
-                        contentColor = AsphaltBlack,
+                        containerColor = Color(0xFF0284C7),
+                        contentColor = Color.White,
                         shape = CircleShape
                     ) {
                         Icon(
