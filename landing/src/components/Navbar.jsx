@@ -3,7 +3,7 @@ export default function Navbar() {
     <nav className="ryda-nav">
       <div className="w">
         <a className="logo" href="#">
-          <i>R</i>RYDA
+            <img src="/ryda-icon.png" alt="Ryda Logo" />RYDA
         </a>
         <ul>
           <li>

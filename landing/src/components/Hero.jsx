@@ -192,15 +192,15 @@ export default function Hero() {
 
           <h1>
             <span>
-              <em>Ride off-grid.</em>
+              <em>Every ride has a story.</em>
             </span>
             <span>
-              <em>Stay on record.</em>
+              <em>Never lose it.</em>
             </span>
           </h1>
 
           <p className="sub">
-            Namaste, rider. RYDA is the offline-first ride tracker built for motorcycles, not runners. Ghats, highways, Leh–Ladakh: zero signal, zero gaps.
+            Hello, rider.  RYDA brings your entire motorcycle world together. Discover routes, navigate with Google Maps, ride live with your crew, share your adventures and connect with a community that lives for the road. From city rides to the remotest mountain passes, your next adventure starts here.
           </p>
 
           <div className="cta">
@@ -213,9 +213,6 @@ export default function Hero() {
           </div>
 
           <div className="trust">
-            <span>
-              <b>●</b> India-first
-            </span>
             <span>
               <b>●</b> Works with zero signal
             </span>
