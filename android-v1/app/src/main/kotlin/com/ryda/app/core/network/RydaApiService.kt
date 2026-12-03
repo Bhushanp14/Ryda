@@ -46,7 +46,12 @@ data class RegisterRequest(val username: String, val email: String = "", val pas
 data class LoginRequest(val username: String, val password: String)
 
 @Serializable
-data class TokenResponse(val token: String)
+data class TokenResponse(
+    val token: String,
+    @SerialName("user_id") val userId: Int = 0,
+    val username: String? = null,
+    val email: String? = null
+)
 
 @Serializable
 data class RideRequest(
@@ -225,6 +230,11 @@ data class ClubLeaderboardResponse(
     val leaderboard: List<ClubLeaderboardEntry> = emptyList()
 )
 
+@Serializable
+data class GoogleAuthRequest(
+    @SerialName("id_token") val idToken: String
+)
+
 // ── Retrofit interface ────────────────────────────────────────────────────────
 
 interface RydaApiService {
@@ -235,6 +245,9 @@ interface RydaApiService {
 
     @POST("auth/login/")
     suspend fun login(@Body body: LoginRequest): Response<TokenResponse>
+
+    @POST("auth/google/")
+    suspend fun googleAuth(@Body body: GoogleAuthRequest): Response<TokenResponse>
 
     @POST("auth/logout/")
     suspend fun logout(): Response<Unit>

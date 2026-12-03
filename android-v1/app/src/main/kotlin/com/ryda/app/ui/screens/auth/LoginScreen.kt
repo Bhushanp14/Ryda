@@ -1,7 +1,9 @@
 package com.ryda.app.ui.screens.auth
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -12,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -20,6 +23,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.ryda.app.core.auth.AuthRepository
 import com.ryda.app.core.auth.AuthResult
 import com.ryda.app.ui.theme.*
@@ -32,7 +40,7 @@ fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onSkipOffline: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
@@ -41,6 +49,45 @@ fun LoginScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val webClientId = "250271639287-690qh44bscfsb60damujf65jd1irm2vt.apps.googleusercontent.com"
+
+    val googleIdOption = remember {
+        GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(webClientId)
+            .setAutoSelectEnabled(false)
+            .build()
+    }
+
+    val credentialRequest = remember {
+        GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+    }
+
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    fun doGoogleSignIn() {
+        isLoading = true
+        errorMsg = null
+        scope.launch {
+            try {
+                val result = credentialManager.getCredential(context = context, request = credentialRequest)
+                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
+                val idToken = googleIdTokenCredential.idToken
+                when (val res = authRepository.googleAuth(idToken)) {
+                    is AuthResult.Success -> onLoginSuccess()
+                    is AuthResult.Error -> { errorMsg = res.message; isLoading = false }
+                }
+            } catch (e: GetCredentialCancellationException) {
+                isLoading = false
+            } catch (e: Exception) {
+                errorMsg = "Google Sign-In error: ${e.message}"
+                isLoading = false
+            }
+        }
+    }
 
     fun doLogin() {
         if (username.isBlank() || password.isBlank()) {
@@ -70,13 +117,34 @@ fun LoginScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Logo / wordmark
             Text("RYDA", fontSize = 48.sp, fontWeight = FontWeight.Black, color = SafetyAmber)
             Text("Track every ride", fontSize = 14.sp, color = OnSurfaceMuted)
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+
+            // Google Sign-In Button
+            OutlinedButton(
+                onClick = { doGoogleSignIn() },
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceCard, contentColor = OnSurfacePrimary),
+                border = BorderStroke(1.dp, SurfaceElevated)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("G", fontWeight = FontWeight.Black, fontSize = 20.sp, color = SafetyAmber)
+                    Text("Sign in with Google", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = OnSurfacePrimary)
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceCard)
+                Text(" OR ", color = OnSurfaceMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceCard)
+            }
 
             // Username
             OutlinedTextField(
@@ -136,14 +204,14 @@ fun LoginScreen(
                 Text("New here? Create account", color = ElectricCyan)
             }
 
-            HorizontalDivider(color = SurfaceCard, modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = SurfaceCard, modifier = Modifier.padding(vertical = 2.dp))
 
             // Offline skip
             OutlinedButton(
                 onClick = onSkipOffline,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = OnSurfaceMuted),
-                border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceCard)
+                border = BorderStroke(1.dp, SurfaceCard)
             ) {
                 Text("Continue offline (no sync)", fontSize = 14.sp)
             }

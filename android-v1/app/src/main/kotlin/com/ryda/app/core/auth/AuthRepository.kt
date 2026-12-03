@@ -55,6 +55,24 @@ class AuthRepository(private val context: Context) {
         }
     }
 
+    suspend fun googleAuth(idToken: String): AuthResult {
+        return try {
+            val response = api.googleAuth(com.ryda.app.core.network.GoogleAuthRequest(idToken))
+            if (response.isSuccessful) {
+                val body = response.body() ?: return AuthResult.Error("Empty response body")
+                val token = body.token ?: return AuthResult.Error("Empty token")
+                val username = body.username ?: "google_user"
+                dataStore.saveToken(token, username)
+                AuthResult.Success(username)
+            } else {
+                val body = response.errorBody()?.string() ?: "Google authentication failed"
+                AuthResult.Error(parseError(body))
+            }
+        } catch (e: Exception) {
+            AuthResult.Error("Network error: ${e.message}")
+        }
+    }
+
     suspend fun logout() {
         try { api.logout() } catch (_: Exception) {}
         dataStore.clearToken()

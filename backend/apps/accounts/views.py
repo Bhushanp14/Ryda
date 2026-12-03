@@ -4,8 +4,68 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
+from django.contrib.auth.models import User
 from .serializers import RegisterSerializer, LoginSerializer
 from apps.profiles.models import RiderProfile
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+
+GOOGLE_WEB_CLIENT_ID = "250271639287-690qh44bscfsb60damujf65jd1irm2vt.apps.googleusercontent.com"
+
+class GoogleAuthView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token = request.data.get('id_token') or request.data.get('token') or request.data.get('credential')
+        if not token:
+            return Response({'error': 'Google ID token is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        email = None
+        name = ""
+        avatar_url = ""
+
+        try:
+            # Verify the ID token using Google's official library
+            id_info = id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_WEB_CLIENT_ID)
+            email = id_info.get('email')
+            name = id_info.get('name') or id_info.get('given_name') or email.split('@')[0]
+            avatar_url = id_info.get('picture') or ""
+        except Exception as e:
+            import logging
+            logging.error(f"Google token verification failed: {e}")
+            return Response({'error': f'Invalid Google ID token: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not email:
+            return Response({'error': 'Email not provided in Google ID token'}, status=status.HTTP_400_BAD_REQUEST)
+
+        username = email.split('@')[0]
+        # Find or create Django User
+        user = User.objects.filter(email=email).first()
+        if not user:
+            user = User.objects.filter(username=username).first()
+            if not user:
+                user = User.objects.create_user(username=username, email=email)
+            else:
+                user.email = email
+                user.save()
+
+        auth_token, _ = Token.objects.get_or_create(user=user)
+
+        profile, _ = RiderProfile.objects.get_or_create(
+            user=user,
+            defaults={'display_name': name or user.username}
+        )
+        if avatar_url and not profile.avatar_url:
+            profile.avatar_url = avatar_url
+            profile.save(update_fields=['avatar_url'])
+
+        return Response({
+            'token': auth_token.key,
+            'user_id': user.id,
+            'username': user.username,
+            'email': user.email,
+            'display_name': profile.display_name
+        }, status=status.HTTP_200_OK)
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]

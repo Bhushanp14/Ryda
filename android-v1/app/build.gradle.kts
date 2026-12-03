@@ -1,6 +1,7 @@
 import java.util.Properties
 
 plugins {
+  id("com.google.gms.google-services")
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
@@ -63,6 +64,14 @@ dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
+
+  // Firebase & Google Auth (Credential Manager)
+  implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+  implementation("com.google.firebase:firebase-auth")
+  implementation("com.google.android.gms:play-services-auth:21.3.0")
+  implementation("androidx.credentials:credentials:1.5.0")
+  implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+  implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)

@@ -262,7 +262,7 @@ fun ClubDetailScreen(
                     .padding(bottom = 8.dp)
             )
             Text(
-                text = "Club Rides (${clubRides.size})",
+                text = "Club Rides (${upcomingClubRides.size + previousClubRides.size})",
                 color = if (selectedTab == 2) MotoOrange else TextSecondary,
                 style = Typography.labelMedium,
                 fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal,
