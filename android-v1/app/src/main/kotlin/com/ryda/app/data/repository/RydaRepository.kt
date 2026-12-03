@@ -306,6 +306,34 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
+    suspend fun submitBetaFeedback(
+        feedbackType: String,
+        severity: String,
+        title: String,
+        description: String,
+        rating: Int,
+        deviceInfo: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val req = com.ryda.app.core.network.BetaFeedbackRequest(
+                feedbackType = feedbackType,
+                severity = severity,
+                title = title,
+                description = description,
+                rating = rating,
+                deviceInfo = deviceInfo,
+                appVersion = "1.0-beta"
+            )
+            val resp = api.submitBetaFeedback(req)
+            resp.isSuccessful
+        } catch (e: Exception) {
+            Log.e("RYDA_REPO", "Failed submitting beta feedback: ${e.message}")
+            false
+        }
+    }
+
     private fun parseIsoTimestamp(raw: String?): Long {
         if (raw.isNullOrBlank()) return System.currentTimeMillis()
         return try {

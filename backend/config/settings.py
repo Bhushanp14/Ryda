@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'apps.clubs',
     'apps.achievements',
     'apps.notifications',
+    'apps.support',
 ]
 
 MIDDLEWARE = [

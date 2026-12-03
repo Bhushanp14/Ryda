@@ -18,6 +18,7 @@ urlpatterns = [
     path('api/v1/clubs/', include('apps.clubs.urls')),
     path('api/v1/achievements/', include('apps.achievements.urls')),
     path('api/v1/notifications/', include('apps.notifications.urls')),
+    path('api/v1/support/', include('apps.support.urls')),
 ]
 
 if settings.DEBUG:

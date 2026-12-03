@@ -122,6 +122,7 @@ fun AppNavigation() {
     var selectedGarageBikeId by remember { mutableStateOf<String?>(null) }
     var showAchievements by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
+    var showBetaFeedback by remember { mutableStateOf(false) }
 
     // Crash recovery state
     var incompleteRide by remember { mutableStateOf<Ride?>(null) }
@@ -294,11 +295,12 @@ fun AppNavigation() {
             BackHandler(
                 enabled = showShareStudio || showRideHistory || showSettings || showGarage ||
                     showAchievements || showTags || selectedRideId != null || selectedClub != null ||
-                    isHudOpen || showAddPhotosForRideId != null || showNotificationDrawer || selectedGarageBikeId != null
+                    isHudOpen || showAddPhotosForRideId != null || showNotificationDrawer || selectedGarageBikeId != null || showBetaFeedback
             ) {
                 when {
                     showNotificationDrawer -> showNotificationDrawer = false
                     selectedGarageBikeId != null -> selectedGarageBikeId = null
+                    showBetaFeedback -> showBetaFeedback = false
                     showShareStudio -> showShareStudio = false
                     showAddPhotosForRideId != null -> {
                         // Skip photo for ride, go to ride detail
@@ -504,6 +506,13 @@ fun AppNavigation() {
                             TagSelectionScreen(
                                 repository = repository,
                                 onBackClick = { showTags = false }
+                            )
+                        }
+
+                        showBetaFeedback -> {
+                            BetaFeedbackScreen(
+                                repository = repository,
+                                onBackClick = { showBetaFeedback = false }
                             )
                         }
 
@@ -722,6 +731,29 @@ fun AppNavigation() {
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Sticky On-Screen Floating Beta Support / Review FAB (Bottom Right Corner)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                contentAlignment = Alignment.BottomEnd
+            ) {
+                if (!isHudOpen && selectedRideId == null && !showShareStudio && !showBetaFeedback && activeGroupMapSession == null) {
+                    FloatingActionButton(
+                        onClick = { showBetaFeedback = true },
+                        modifier = Modifier.padding(bottom = 72.dp),
+                        containerColor = SafetyAmber,
+                        contentColor = AsphaltBlack,
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RateReview,
+                            contentDescription = "Beta Support & Review"
+                        )
                     }
                 }
             }

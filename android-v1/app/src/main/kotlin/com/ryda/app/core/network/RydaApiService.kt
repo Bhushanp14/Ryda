@@ -235,6 +235,29 @@ data class GoogleAuthRequest(
     @SerialName("id_token") val idToken: String
 )
 
+@Serializable
+data class BetaFeedbackRequest(
+    @SerialName("feedback_type") val feedbackType: String = "REVIEW",
+    val severity: String = "MEDIUM",
+    val title: String,
+    val description: String,
+    val rating: Int = 5,
+    @SerialName("device_info") val deviceInfo: String = "",
+    @SerialName("app_version") val appVersion: String = "1.0-beta",
+    @SerialName("image_url") val imageUrl: String = ""
+)
+
+@Serializable
+data class BetaFeedbackResponse(
+    val id: String,
+    val username: String? = null,
+    @SerialName("feedback_type") val feedbackType: String = "REVIEW",
+    val title: String,
+    val description: String,
+    val rating: Int = 5,
+    @SerialName("created_at") val createdAt: String = ""
+)
+
 // ── Retrofit interface ────────────────────────────────────────────────────────
 
 interface RydaApiService {
@@ -248,6 +271,9 @@ interface RydaApiService {
 
     @POST("auth/google/")
     suspend fun googleAuth(@Body body: GoogleAuthRequest): Response<TokenResponse>
+
+    @POST("support/")
+    suspend fun submitBetaFeedback(@Body body: BetaFeedbackRequest): Response<BetaFeedbackResponse>
 
     @POST("auth/logout/")
     suspend fun logout(): Response<Unit>
