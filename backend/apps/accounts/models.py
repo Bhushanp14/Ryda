@@ -35,3 +35,20 @@ class BetaSignup(models.Model):
 
     def __str__(self):
         return f"{self.pass_id} - {self.name} ({self.email})"
+
+
+class UserSocialAuth(models.Model):
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='social_auths')
+    provider = models.CharField(max_length=30, default='google')
+    uid = models.CharField(max_length=255, db_index=True)
+    email = models.EmailField(blank=True, default='')
+    extra_data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        app_label = 'accounts'
+        unique_together = ('provider', 'uid')
+
+    def __str__(self):
+        return f"{self.provider}:{self.uid} -> {self.user.username}"

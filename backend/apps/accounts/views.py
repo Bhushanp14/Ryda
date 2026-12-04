@@ -1,3 +1,4 @@
+import secrets
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -5,7 +6,9 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db import transaction
 from .serializers import RegisterSerializer, LoginSerializer
+from .models import UserSocialAuth
 from apps.profiles.models import RiderProfile
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
@@ -21,6 +24,7 @@ class GoogleAuthView(APIView):
             return Response({'error': 'Google ID token is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         email = None
+        sub_id = None
         name = ""
         avatar_url = ""
 
@@ -28,36 +32,57 @@ class GoogleAuthView(APIView):
             # Verify the ID token using Google's official library
             id_info = id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_WEB_CLIENT_ID)
             email = id_info.get('email')
-            name = id_info.get('name') or id_info.get('given_name') or email.split('@')[0]
+            sub_id = id_info.get('sub') or id_info.get('user_id')
+            name = id_info.get('name') or id_info.get('given_name') or (email.split('@')[0] if email else "Google Rider")
             avatar_url = id_info.get('picture') or ""
         except Exception as e:
             import logging
             logging.error(f"Google token verification failed: {e}")
             return Response({'error': f'Invalid Google ID token: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not email:
-            return Response({'error': 'Email not provided in Google ID token'}, status=status.HTTP_400_BAD_REQUEST)
+        if not email or not sub_id:
+            return Response({'error': 'Email and Subject ID required in Google token'}, status=status.HTTP_400_BAD_REQUEST)
 
-        username = email.split('@')[0]
-        # Find or create Django User
-        user = User.objects.filter(email=email).first()
-        if not user:
-            user = User.objects.filter(username=username).first()
-            if not user:
-                user = User.objects.create_user(username=username, email=email)
+        with transaction.atomic():
+            # 1. Lookup by UserSocialAuth provider + UID (100% collision-safe resolution)
+            social_auth = UserSocialAuth.objects.filter(provider='google', uid=sub_id).select_related('user').first()
+            if social_auth:
+                user = social_auth.user
             else:
-                user.email = email
-                user.save()
+                # 2. Lookup strictly by exact verified email
+                user = User.objects.filter(email__iexact=email).first()
+                if not user:
+                    # 3. Create a unique, collision-safe username (NEVER fallback to unsafe prefix lookup)
+                    base_username = email.split('@')[0].lower()
+                    clean_username = ''.join(c for c in base_username if c.isalnum() or c == '_')
+                    if not clean_username:
+                        clean_username = "rider"
 
-        auth_token, _ = Token.objects.get_or_create(user=user)
+                    candidate_username = clean_username
+                    while User.objects.filter(username=candidate_username).exists():
+                        candidate_username = f"{clean_username}_{secrets.token_hex(2)}"
 
-        profile, _ = RiderProfile.objects.get_or_create(
-            user=user,
-            defaults={'display_name': name or user.username}
-        )
-        if avatar_url and not profile.avatar_url:
-            profile.avatar_url = avatar_url
-            profile.save(update_fields=['avatar_url'])
+                    user = User.objects.create_user(username=candidate_username, email=email)
+                    RiderProfile.objects.get_or_create(
+                        user=user,
+                        defaults={'display_name': name or candidate_username, 'avatar_url': avatar_url}
+                    )
+
+                # Link social auth provider
+                UserSocialAuth.objects.create(
+                    user=user,
+                    provider='google',
+                    uid=sub_id,
+                    email=email,
+                    extra_data={'name': name, 'picture': avatar_url}
+                )
+
+            auth_token, _ = Token.objects.get_or_create(user=user)
+
+            profile, _ = RiderProfile.objects.get_or_create(
+                user=user,
+                defaults={'display_name': name or user.username}
+            )
 
         return Response({
             'token': auth_token.key,

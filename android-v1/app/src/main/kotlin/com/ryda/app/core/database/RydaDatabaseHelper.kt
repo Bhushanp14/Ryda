@@ -951,19 +951,12 @@ class RydaDatabaseHelper private constructor(context: Context) :
             db.delete("rides", null, null)
             db.delete("motorcycles", null, null)
             db.delete("rider_profile", null, null)
-            val defaultBikeId = UUID.randomUUID().toString()
-            db.execSQL(
-                """
-                INSERT INTO motorcycles (id, brand, model, variant, year, engine_cc, nickname, is_primary)
-                VALUES ('$defaultBikeId', 'Royal Enfield', 'Himalayan 450', 'Kamet White', 2024, 452, 'The Sherpa', 1)
-                """.trimIndent()
-            )
-            db.execSQL(
-                """
-                INSERT INTO rider_profile (id, display_name, bio, city, is_profile_public, total_rides, total_distance_km, total_time_hours)
-                VALUES ('rider_local_1', 'Ryda Rider', 'Motorcycle tourer', 'Bengaluru', 0, 0, 0, 0)
-                """.trimIndent()
-            )
+            try { db.delete("user_achievements", null, null) } catch (_: Exception) {}
+            try { db.delete("rider_tags", null, null) } catch (_: Exception) {}
+            try { db.delete("community_posts", null, null) } catch (_: Exception) {}
+            try { db.delete("clubs", null, null) } catch (_: Exception) {}
+            try { db.delete("rally_events", null, null) } catch (_: Exception) {}
+            try { db.delete("sync_outbox", null, null) } catch (_: Exception) {}
         }
     }
 

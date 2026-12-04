@@ -360,6 +360,13 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
+    fun clearUserDataOnLogout() {
+        db.clearAllUserData()
+        _completedRides.value = emptyList()
+        _motorcycles.value = emptyList()
+        _riderProfile.value = RiderProfile(id = "", displayName = "", username = "")
+    }
+
     private suspend fun restoreProfile(api: RydaApiService): ModuleRestoreResult {
         logRestore("Starting module: Profile [GET profile/me/]")
         return try {
@@ -368,14 +375,14 @@ class RydaRepository private constructor(private val context: Context) {
                 val p = resp.body()!!
                 val currentLocal = db.getRiderProfile()
                 val updatedLocal = currentLocal.copy(
-                    displayName = p.displayName.ifBlank { p.username }.ifBlank { currentLocal.displayName },
+                    displayName = p.displayName.ifBlank { p.username },
                     bio = p.bio,
                     city = p.city,
-                    avatarUrl = p.avatarUrl.ifBlank { currentLocal.avatarUrl },
+                    avatarUrl = p.avatarUrl,
                     isProfilePublic = p.isProfilePublic,
-                    totalRides = maxOf(currentLocal.totalRides, p.totalRides),
-                    totalDistanceKm = maxOf(currentLocal.totalDistanceKm, p.totalDistanceKm),
-                    totalTimeHours = maxOf(currentLocal.totalTimeHours, p.totalTimeHours)
+                    totalRides = p.totalRides,
+                    totalDistanceKm = p.totalDistanceKm,
+                    totalTimeHours = p.totalTimeHours
                 )
                 db.updateProfile(updatedLocal)
                 logRestore("Profile successfully restored and persisted (display_name=${updatedLocal.displayName}, rides=${updatedLocal.totalRides}).")

@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
+from apps.accounts.models import UserSocialAuth
 from apps.profiles.models import RiderProfile
 from apps.garage.models import Motorcycle
 from apps.rides.models import Ride
@@ -108,3 +109,21 @@ class BetaSignupTests(TestCase):
             'consent': False,
         }, format='json')
         self.assertEqual(no_consent.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class GoogleAuthIsolationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_social_auth_model_creation(self):
+        user = User.objects.create_user(username='rider1', email='rider1@example.com')
+        social = UserSocialAuth.objects.create(
+            user=user,
+            provider='google',
+            uid='google_sub_12345',
+            email='rider1@example.com'
+        )
+        self.assertEqual(social.provider, 'google')
+        self.assertEqual(social.uid, 'google_sub_12345')
+        self.assertEqual(social.user, user)
+

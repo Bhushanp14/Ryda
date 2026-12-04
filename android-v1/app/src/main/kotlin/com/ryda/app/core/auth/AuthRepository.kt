@@ -76,15 +76,18 @@ class AuthRepository(private val context: Context) {
     suspend fun logout() {
         try { api.logout() } catch (_: Exception) {}
         dataStore.clearToken()
+        com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
     }
 
     suspend fun deleteAccount(): Boolean {
         return try {
             val response = api.deleteAccount()
             dataStore.clearToken()
+            com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
             response.isSuccessful
         } catch (e: Exception) {
             dataStore.clearToken()
+            com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
             false
         }
     }
