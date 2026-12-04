@@ -44,29 +44,35 @@ class GoogleAuthView(APIView):
             return Response({'error': 'Email and Subject ID required in Google token'}, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
-            # 1. Lookup by UserSocialAuth provider + UID (100% collision-safe resolution)
+            # 1. Lookup by UserSocialAuth provider + UID (Case A: Existing Google identity)
             social_auth = UserSocialAuth.objects.filter(provider='google', uid=sub_id).select_related('user').first()
             if social_auth:
                 user = social_auth.user
             else:
-                # 2. Lookup strictly by exact verified email
-                user = User.objects.filter(email__iexact=email).first()
-                if not user:
-                    # 3. Create a unique, collision-safe username (NEVER fallback to unsafe prefix lookup)
-                    base_username = email.split('@')[0].lower()
-                    clean_username = ''.join(c for c in base_username if c.isalnum() or c == '_')
-                    if not clean_username:
-                        clean_username = "rider"
+                # 2. Case C: New Google identity, but an existing RYDA account with matching email exists
+                # Require explicit password login + account linking (NO automatic unauthenticated linking)
+                existing_user = User.objects.filter(email__iexact=email).first()
+                if existing_user:
+                    return Response({
+                        'error': 'An account with this email already exists. Please log in with your password and link Google in Settings.',
+                        'code': 'ACCOUNT_EXISTS_PASSWORD_REQUIRED'
+                    }, status=status.HTTP_409_CONFLICT)
 
-                    candidate_username = clean_username
-                    while User.objects.filter(username=candidate_username).exists():
-                        candidate_username = f"{clean_username}_{secrets.token_hex(2)}"
+                # 3. Case B: New Google identity with no existing account -> Create new RYDA user
+                base_username = email.split('@')[0].lower()
+                clean_username = ''.join(c for c in base_username if c.isalnum() or c == '_')
+                if not clean_username:
+                    clean_username = "rider"
 
-                    user = User.objects.create_user(username=candidate_username, email=email)
-                    RiderProfile.objects.get_or_create(
-                        user=user,
-                        defaults={'display_name': name or candidate_username, 'avatar_url': avatar_url}
-                    )
+                candidate_username = clean_username
+                while User.objects.filter(username=candidate_username).exists():
+                    candidate_username = f"{clean_username}_{secrets.token_hex(2)}"
+
+                user = User.objects.create_user(username=candidate_username, email=email)
+                RiderProfile.objects.get_or_create(
+                    user=user,
+                    defaults={'display_name': name or candidate_username, 'avatar_url': avatar_url}
+                )
 
                 # Link social auth provider
                 UserSocialAuth.objects.create(
@@ -90,6 +96,48 @@ class GoogleAuthView(APIView):
             'username': user.username,
             'email': user.email,
             'display_name': profile.display_name
+        }, status=status.HTTP_200_OK)
+
+
+class GoogleLinkAccountView(APIView):
+    """Case D: Authenticated endpoint for explicitly linking a Google account to an existing RYDA profile."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        token = request.data.get('id_token') or request.data.get('token') or request.data.get('credential')
+        if not token:
+            return Response({'error': 'Google ID token is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            id_info = id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_WEB_CLIENT_ID)
+            email = id_info.get('email')
+            sub_id = id_info.get('sub') or id_info.get('user_id')
+        except Exception as e:
+            return Response({'error': f'Invalid Google ID token: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not sub_id:
+            return Response({'error': 'Subject ID missing in Google ID token'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            existing_auth = UserSocialAuth.objects.filter(provider='google', uid=sub_id).first()
+            if existing_auth:
+                if existing_auth.user == request.user:
+                    return Response({'message': 'Google account is already linked to this profile.', 'status': 'already_linked'}, status=status.HTTP_200_OK)
+                return Response({'error': 'This Google account is already linked to another RYDA user.'}, status=status.HTTP_409_CONFLICT)
+
+            UserSocialAuth.objects.create(
+                user=request.user,
+                provider='google',
+                uid=sub_id,
+                email=email or '',
+                extra_data={'email': email}
+            )
+
+        return Response({
+            'status': 'linked',
+            'provider': 'google',
+            'uid': sub_id,
+            'email': email
         }, status=status.HTTP_200_OK)
 
 class RegisterView(APIView):

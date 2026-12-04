@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -112,8 +113,10 @@ class SyncCoordinator private constructor(private val context: Context) {
 
         try {
             val api = RetrofitBuilder.getService(tokenDs)
-            val unsyncedRides = db.getAllCompletedRides().filter {
-                it.syncStatus == SyncStatus.LOCAL_ONLY || it.syncStatus == SyncStatus.SYNC_PENDING
+            val currentUsername = tokenDs.usernameFlow.first() ?: ""
+            val unsyncedRides = db.getAllCompletedRides(currentUsername).filter {
+                (it.syncStatus == SyncStatus.LOCAL_ONLY || it.syncStatus == SyncStatus.SYNC_PENDING) &&
+                (it.riderId.isNullOrBlank() || it.riderId == currentUsername)
             }
 
             if (unsyncedRides.isEmpty()) {

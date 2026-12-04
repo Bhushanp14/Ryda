@@ -26,7 +26,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "ryda_offline.db"
-        private const val DATABASE_VERSION = 8
+        private const val DATABASE_VERSION = 9
 
         @Volatile
         private var INSTANCE: RydaDatabaseHelper? = null
@@ -117,6 +117,14 @@ class RydaDatabaseHelper private constructor(context: Context) :
             } catch (_: Exception) {}
             try {
                 db.execSQL("ALTER TABLE rides ADD COLUMN club_ride_session_id TEXT;")
+            } catch (_: Exception) {}
+        }
+        if (oldVersion < 9) {
+            try {
+                db.execSQL("ALTER TABLE rides ADD COLUMN rider_id TEXT DEFAULT '';")
+            } catch (_: Exception) {}
+            try {
+                db.execSQL("ALTER TABLE sync_outbox ADD COLUMN rider_id TEXT DEFAULT '';")
             } catch (_: Exception) {}
         }
     }
@@ -345,6 +353,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
                 put("is_private", if (ride.isPrivate) 1 else 0)
                 put("photo_uri", ride.photoUri)
                 put("club_ride_session_id", ride.clubRideSessionId)
+                put("rider_id", ride.riderId ?: "")
             }
             db.insertWithOnConflict(
                 "rides",
@@ -373,6 +382,9 @@ class RydaDatabaseHelper private constructor(context: Context) :
                 put("is_private", if (ride.isPrivate) 1 else 0)
                 put("photo_uri", ride.photoUri)
                 put("club_ride_session_id", ride.clubRideSessionId)
+                if (!ride.riderId.isNullOrBlank()) {
+                    put("rider_id", ride.riderId)
+                }
             }
             db.update("rides", values, "id = ?", arrayOf(ride.id))
         }
@@ -384,6 +396,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
         val mediaStatus = if (!mediaStatusStr.isNullOrBlank()) try { MediaSyncStatus.valueOf(mediaStatusStr) } catch (_: Exception) { MediaSyncStatus.PENDING } else MediaSyncStatus.PENDING
         val sessionIdx = cursor.getColumnIndex("club_ride_session_id")
         val sessionId = if (sessionIdx != -1 && !cursor.isNull(sessionIdx)) cursor.getString(sessionIdx) else null
+        val riderIdx = cursor.getColumnIndex("rider_id")
+        val riderIdVal = if (riderIdx != -1 && !cursor.isNull(riderIdx)) cursor.getString(riderIdx) else null
 
         return Ride(
             id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -402,16 +416,20 @@ class RydaDatabaseHelper private constructor(context: Context) :
             mediaSyncStatus = mediaStatus,
             isPrivate = cursor.getInt(cursor.getColumnIndexOrThrow("is_private")) == 1,
             photoUri = if (cursor.isNull(cursor.getColumnIndexOrThrow("photo_uri"))) null else cursor.getString(cursor.getColumnIndexOrThrow("photo_uri")),
-            clubRideSessionId = sessionId
+            clubRideSessionId = sessionId,
+            riderId = riderIdVal
         )
     }
 
-    fun getAllCompletedRides(): List<Ride> {
+    fun getAllCompletedRides(currentUserId: String = ""): List<Ride> {
         val list = mutableListOf<Ride>()
-        readableDatabase.rawQuery(
-            "SELECT * FROM rides WHERE status = 'COMPLETED' ORDER BY start_time DESC",
-            null
-        ).use { cursor ->
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM rides WHERE status = 'COMPLETED' AND (rider_id = ? OR rider_id = '' OR rider_id IS NULL) ORDER BY start_time DESC"
+        } else {
+            "SELECT * FROM rides WHERE status = 'COMPLETED' ORDER BY start_time DESC"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
+        readableDatabase.rawQuery(query, args).use { cursor ->
             while (cursor.moveToNext()) {
                 list.add(cursorToRide(cursor))
             }

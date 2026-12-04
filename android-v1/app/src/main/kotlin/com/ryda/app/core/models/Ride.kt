@@ -41,7 +41,8 @@ data class Ride(
     val mediaSyncStatus: MediaSyncStatus = MediaSyncStatus.PENDING,
     val isPrivate: Boolean = true,
     val photoUri: String? = null,
-    val clubRideSessionId: String? = null
+    val clubRideSessionId: String? = null,
+    val riderId: String? = null
 ) {
     val totalDistanceKm: Double
         get() = totalDistanceMeters / 1000.0

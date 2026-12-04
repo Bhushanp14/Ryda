@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -85,7 +86,9 @@ class RydaRepository private constructor(private val context: Context) {
 
     fun refreshAll() {
         scope.launch {
-            _completedRides.value = db.getAllCompletedRides()
+            val tokenDs = TokenDataStore.getInstance(context)
+            val currentUsername = tokenDs.usernameFlow.first() ?: ""
+            _completedRides.value = db.getAllCompletedRides(currentUsername)
             _motorcycles.value = db.getAllMotorcycles()
             _riderProfile.value = db.getRiderProfile()
         }
