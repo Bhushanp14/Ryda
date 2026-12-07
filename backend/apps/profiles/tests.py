@@ -72,3 +72,44 @@ class ProfileAndExportTests(TestCase):
         self.assertEqual(len(data['rides']), 1)
         self.assertEqual(data['rides'][0]['title'], 'Tamhini Ghat Cruise')
         self.assertEqual(len(data['rides'][0]['points']), 1)
+
+
+class OnboardingTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='onboard_user',
+            email='onboard@example.com',
+            password='Password123!'
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_onboarding_status_and_submission(self):
+        # 1. Get initial status -> incomplete
+        res_get = self.client.get('/api/v1/profile/onboarding/')
+        self.assertEqual(res_get.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_get.data['onboarding_completed'])
+
+        # 2. Reject submission without age eligibility confirmed
+        res_bad = self.client.post('/api/v1/profile/onboarding/', {
+            'display_name': 'New Rider',
+            'age_eligibility_confirmed': False,
+            'terms_accepted_version': '1.0',
+            'privacy_acknowledged_version': '1.0',
+            'marketing_consent_opt_in': True
+        }, format='json')
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Successful onboarding submission with age eligibility confirmed
+        res_ok = self.client.post('/api/v1/profile/onboarding/', {
+            'display_name': 'Confirmed Rider',
+            'bio': 'Ready for ghats',
+            'city': 'Mumbai',
+            'age_eligibility_confirmed': True,
+            'terms_accepted_version': '1.0',
+            'privacy_acknowledged_version': '1.0',
+            'marketing_consent_opt_in': False
+        }, format='json')
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_ok.data['profile']['onboarding_completed'])
+        self.assertTrue(res_ok.data['profile']['age_eligibility_confirmed'])

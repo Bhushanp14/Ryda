@@ -193,8 +193,47 @@ class DeleteAccountView(APIView):
     def delete(self, request):
         user = request.user
         username = user.username
-        # Delete user cascades to Profile, Motorcycles, Rides, and GPS Points
-        user.delete()
+
+        avatar_paths = []
+        ride_photo_paths = []
+        bike_image_paths = []
+
+        try:
+            profile = getattr(user, 'rider_profile', None)
+            if profile and profile.avatar_url:
+                avatar_paths.append(profile.avatar_url)
+        except Exception:
+            pass
+
+        try:
+            from apps.rides.models import Ride
+            for r in Ride.objects.filter(rider=user):
+                if r.photo_uri:
+                    ride_photo_paths.append(r.photo_uri)
+        except Exception:
+            pass
+
+        try:
+            from apps.garage.models import Motorcycle
+            for m in Motorcycle.objects.filter(owner=user):
+                if m.image_uri:
+                    bike_image_paths.append(m.image_uri)
+        except Exception:
+            pass
+
+        with transaction.atomic():
+            user.delete()
+
+        from django.core.files.storage import default_storage
+        for path in avatar_paths + ride_photo_paths + bike_image_paths:
+            try:
+                clean_path = path.replace('/media/', '').lstrip('/')
+                if clean_path and default_storage.exists(clean_path):
+                    default_storage.delete(clean_path)
+            except Exception as e:
+                import logging
+                logging.warning(f"Failed to delete physical media file {path}: {e}")
+
         return Response({'message': f'Account {username} and all associated data permanently deleted.'}, status=status.HTTP_200_OK)
 
 from django.http import HttpResponse

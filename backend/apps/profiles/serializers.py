@@ -17,6 +17,8 @@ class RiderProfileSerializer(serializers.ModelSerializer):
             'total_rides', 'total_distance_km', 'total_time_hours',
             'longest_ride_km', 'highest_monthly_distance_km', 'most_rides_monthly',
             'longest_duration_seconds', 'active_tag_ids', 'showcased_achievement_ids',
+            'age_eligibility_confirmed', 'onboarding_completed', 'terms_accepted_version',
+            'privacy_acknowledged_version', 'marketing_consent_opt_in',
             'created_at', 'updated_at'
         )
         read_only_fields = ('total_rides', 'total_distance_km', 'total_time_hours')
@@ -29,3 +31,13 @@ class RiderProfileSerializer(serializers.ModelSerializer):
 
     def get_following_count(self, obj):
         return getattr(obj.user, 'following', None).count() if hasattr(obj.user, 'following') else 0
+
+
+class OnboardingSerializer(serializers.Serializer):
+    display_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    bio = serializers.CharField(required=False, allow_blank=True)
+    city = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    age_eligibility_confirmed = serializers.BooleanField(required=True)
+    terms_accepted_version = serializers.CharField(max_length=20, default='1.0')
+    privacy_acknowledged_version = serializers.CharField(max_length=20, default='1.0')
+    marketing_consent_opt_in = serializers.BooleanField(default=False)

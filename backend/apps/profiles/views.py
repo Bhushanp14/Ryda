@@ -4,9 +4,10 @@ from rest_framework import generics, permissions, views, status
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.utils import timezone
+from django.db import transaction
 from django.core.files.storage import default_storage
-from .models import RiderProfile
-from .serializers import RiderProfileSerializer
+from .models import RiderProfile, LegalAcceptanceRecord
+from .serializers import RiderProfileSerializer, OnboardingSerializer
 from apps.garage.models import Motorcycle
 from apps.garage.serializers import MotorcycleSerializer
 from apps.rides.models import Ride, GpsPoint
@@ -22,6 +23,77 @@ class ProfileMeView(generics.RetrieveUpdateAPIView):
             defaults={'display_name': self.request.user.username}
         )
         return profile
+
+
+class OnboardingStatusView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        profile, _ = RiderProfile.objects.get_or_create(
+            user=request.user,
+            defaults={'display_name': request.user.username}
+        )
+        return Response({
+            'onboarding_completed': profile.onboarding_completed,
+            'age_eligibility_confirmed': profile.age_eligibility_confirmed,
+            'terms_accepted_version': profile.terms_accepted_version,
+            'privacy_acknowledged_version': profile.privacy_acknowledged_version,
+            'marketing_consent_opt_in': profile.marketing_consent_opt_in
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        serializer = OnboardingSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+
+        if not data.get('age_eligibility_confirmed'):
+            return Response(
+                {'error': 'You must confirm that you are at least 18 years old to use RYDA.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        profile, _ = RiderProfile.objects.get_or_create(
+            user=request.user,
+            defaults={'display_name': request.user.username}
+        )
+
+        now = timezone.now()
+        terms_ver = data.get('terms_accepted_version', '1.0')
+        privacy_ver = data.get('privacy_acknowledged_version', '1.0')
+        marketing = data.get('marketing_consent_opt_in', False)
+
+        with transaction.atomic():
+            profile.age_eligibility_confirmed = True
+            profile.age_eligibility_confirmed_at = now
+            profile.onboarding_completed = True
+            profile.terms_accepted_version = terms_ver
+            profile.terms_accepted_at = now
+            profile.privacy_acknowledged_version = privacy_ver
+            profile.privacy_acknowledged_at = now
+            profile.marketing_consent_opt_in = marketing
+            profile.marketing_consent_updated_at = now
+
+            if data.get('display_name'):
+                profile.display_name = data['display_name'].strip()
+            if data.get('bio') is not None:
+                profile.bio = data['bio'].strip()
+            if data.get('city') is not None:
+                profile.city = data['city'].strip()
+            profile.save()
+
+            ip = request.META.get('REMOTE_ADDR', '')
+            LegalAcceptanceRecord.objects.create(user=request.user, document_type='AGE_ELIGIBILITY', document_version=profile.age_policy_version, accepted=True, ip_address=ip)
+            LegalAcceptanceRecord.objects.create(user=request.user, document_type='TERMS', document_version=terms_ver, accepted=True, ip_address=ip)
+            LegalAcceptanceRecord.objects.create(user=request.user, document_type='PRIVACY', document_version=privacy_ver, accepted=True, ip_address=ip)
+            LegalAcceptanceRecord.objects.create(user=request.user, document_type='MARKETING', document_version='1.0', accepted=marketing, ip_address=ip)
+
+        return Response({
+            'message': 'Onboarding completed successfully.',
+            'profile': RiderProfileSerializer(profile).data
+        }, status=status.HTTP_200_OK)
+
 
 class ProfileDataExportView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
