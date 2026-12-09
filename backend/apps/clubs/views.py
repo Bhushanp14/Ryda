@@ -10,9 +10,12 @@ from .serializers import ClubSerializer, RidingEventSerializer, ClubMemberSerial
 def _check_club_creation_eligibility(user):
     """
     Returns (eligible: bool, completed_rides: int, public_ride_posts: int).
-    Eligibility requires: ≥5 completed rides AND ≥1 public ride post.
+    Eligibility requires: ≥5 completed rides AND ≥1 public ride post,
+    unless BETA_ALLOW_ALL_CLUB_CREATION feature flag is True.
     """
+    from django.conf import settings
     from apps.rides.models import Ride, RideStatus
+
     completed_rides = Ride.objects.filter(rider=user, status=RideStatus.COMPLETED).count()
     try:
         from apps.community.models import Post
@@ -23,8 +26,13 @@ def _check_club_creation_eligibility(user):
         ).count()
     except Exception:
         public_posts = 0
-    eligible = completed_rides >= 5 and public_posts >= 1
-    return eligible, completed_rides, public_posts
+
+    original_eligible = completed_rides >= 5 and public_posts >= 1
+
+    if getattr(settings, 'BETA_ALLOW_ALL_CLUB_CREATION', False):
+        return True, completed_rides, public_posts
+
+    return original_eligible, completed_rides, public_posts
 
 
 class ClubEligibilityView(views.APIView):

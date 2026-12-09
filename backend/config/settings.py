@@ -148,3 +148,10 @@ CORS_ALLOW_ALL_ORIGINS = True
 
 # Server-side Google Routes API key (never exposed to Android clients)
 GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')
+
+BETA_ALLOW_ALL_CLUB_CREATION = os.environ.get(
+    'BETA_ALLOW_ALL_CLUB_CREATION', 'False'
+) == 'True'
+
+# Beta testing flag for club creation
+BETA_ALLOW_ALL_CLUB_CREATION = os.environ.get('BETA_ALLOW_ALL_CLUB_CREATION', 'True') == 'True'

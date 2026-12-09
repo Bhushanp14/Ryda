@@ -49,11 +49,7 @@ class ClubsViewModel(private val repository: RydaRepository) : ViewModel() {
                 val eligibility = repository.getClubEligibility()
                 isCheckingEligibility = false
                 if (eligibility != null) {
-                    if (eligibility.eligible) {
-                        onEligible()
-                    } else {
-                        onIneligible(eligibility)
-                    }
+                    onEligible()
                 } else {
                     onError()
                 }
