@@ -1,4 +1,6 @@
 import secrets
+from datetime import timedelta
+import logging
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -7,13 +9,79 @@ from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.core.mail import send_mail
+from django.conf import settings
+from django.utils import timezone
+from django.http import HttpResponse
 from .serializers import RegisterSerializer, LoginSerializer
-from .models import UserSocialAuth
+from .models import UserSocialAuth, EmailVerificationToken, PasswordResetToken, BetaSignup
 from apps.profiles.models import RiderProfile
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 
 GOOGLE_WEB_CLIENT_ID = "250271639287-690qh44bscfsb60damujf65jd1irm2vt.apps.googleusercontent.com"
+
+def send_verification_email(user, email):
+    token_str = secrets.token_urlsafe(32)
+    expires_at = timezone.now() + timedelta(hours=24)
+    EmailVerificationToken.objects.create(
+        user=user,
+        email=email,
+        token=token_str,
+        expires_at=expires_at
+    )
+    verify_link = f"https://api.ryda.bhushanparab.com/api/v1/auth/verify-email/?token={token_str}"
+    subject = "Verify your RYDA Rider Account"
+    message = (
+        f"Hi {user.username},\n\n"
+        f"Welcome to RYDA! Please verify your email address to activate your account:\n\n"
+        f"{verify_link}\n\n"
+        f"This link will expire in 24 hours.\n\n"
+        f"Keep riding,\nRYDA Team"
+    )
+    try:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@ryda.bhushanparab.com'),
+            recipient_list=[email],
+            fail_silently=True
+        )
+    except Exception as e:
+        logging.error(f"Failed sending verification email: {e}")
+    return token_str
+
+def send_password_reset_email(user, email):
+    token_str = secrets.token_urlsafe(32)
+    expires_at = timezone.now() + timedelta(hours=1)
+    PasswordResetToken.objects.create(
+        user=user,
+        email=email,
+        token=token_str,
+        expires_at=expires_at
+    )
+    reset_link = f"https://api.ryda.bhushanparab.com/api/v1/auth/password-reset/confirm/?token={token_str}"
+    subject = "Reset your RYDA Password"
+    message = (
+        f"Hi {user.username},\n\n"
+        f"We received a request to reset your RYDA account password.\n\n"
+        f"Reset Code / Token: {token_str}\n\n"
+        f"Reset Link: {reset_link}\n\n"
+        f"This link and code will expire in 1 hour.\n\n"
+        f"If you did not request this, please ignore this email.\n\n"
+        f"RYDA Team"
+    )
+    try:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@ryda.bhushanparab.com'),
+            recipient_list=[email],
+            fail_silently=True
+        )
+    except Exception as e:
+        logging.error(f"Failed sending password reset email: {e}")
+    return token_str
 
 class GoogleAuthView(APIView):
     permission_classes = [AllowAny]
@@ -146,17 +214,21 @@ class RegisterView(APIView):
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         if serializer.is_valid():
-            user = serializer.save()
-            token, _ = Token.objects.get_or_create(user=user)
-            # Create corresponding rider profile
-            RiderProfile.objects.get_or_create(
-                user=user,
-                defaults={'display_name': user.username}
-            )
+            with transaction.atomic():
+                user = serializer.save()
+                token, _ = Token.objects.get_or_create(user=user)
+                profile, _ = RiderProfile.objects.get_or_create(
+                    user=user,
+                    defaults={'display_name': user.username, 'email_verified': False}
+                )
+                if user.email:
+                    send_verification_email(user, user.email)
             return Response({
                 'token': token.key,
                 'user_id': user.id,
-                'username': user.username
+                'username': user.username,
+                'email_verified': profile.email_verified,
+                'message': 'Registration successful. A verification email has been sent to your inbox.'
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -172,13 +244,177 @@ class LoginView(APIView):
             )
             if user:
                 token, _ = Token.objects.get_or_create(user=user)
+                profile, _ = RiderProfile.objects.get_or_create(
+                    user=user,
+                    defaults={'display_name': user.username}
+                )
                 return Response({
                     'token': token.key,
                     'user_id': user.id,
-                    'username': user.username
+                    'username': user.username,
+                    'email_verified': profile.email_verified
                 })
             return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+class VerifyEmailView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        token_str = request.query_params.get('token', '').strip()
+        if not token_str:
+            return HttpResponse("<h3>Invalid verification link</h3>", status=400)
+
+        token_obj = EmailVerificationToken.objects.filter(token=token_str, is_used=False).select_related('user').first()
+        if not token_obj or not token_obj.is_valid():
+            return HttpResponse("<h3>Verification link expired or invalid</h3>", status=400)
+
+        # To prevent automated email security scanners from consuming the token on GET pre-fetch,
+        # render a confirmation button that submits POST when clicked by a human rider.
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>RYDA - Verify Email</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        </head>
+        <body style="background:#0B0E14; color:#F5F5F5; font-family:sans-serif; text-align:center; padding:40px;">
+            <h1 style="color:#FF6B35;">RYDA Rider Account</h1>
+            <p style="font-size:16px;">Hi {token_obj.user.username}, please click the button below to verify your account email address:</p>
+            <form method="POST" action="/api/v1/auth/verify-email/" style="margin-top:24px;">
+                <input type="hidden" name="token" value="{token_str}">
+                <button type="submit" style="background:#FF6B35; color:#0B0E14; font-weight:bold; font-size:16px; padding:14px 28px; border:none; border-radius:8px; cursor:pointer;">
+                    Verify My RYDA Account
+                </button>
+            </form>
+        </body>
+        </html>
+        """
+        return HttpResponse(html_content)
+
+    def post(self, request):
+        token_str = request.data.get('token', '').strip()
+        if not token_str:
+            return Response({'error': 'Verification token is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        token_obj = EmailVerificationToken.objects.filter(token=token_str, is_used=False).select_related('user').first()
+        if not token_obj or not token_obj.is_valid():
+            return Response({'error': 'Verification token is expired or invalid'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            token_obj.is_used = True
+            token_obj.save()
+            profile, _ = RiderProfile.objects.get_or_create(user=token_obj.user, defaults={'display_name': token_obj.user.username})
+            profile.email_verified = True
+            profile.save()
+
+        # If request came from web form, return HTML success page
+        if request.content_type == 'application/x-www-form-urlencoded':
+            html_success = f"""
+            <!DOCTYPE html>
+            <html>
+            <head><title>RYDA - Email Verified</title></head>
+            <body style="background:#0B0E14; color:#F5F5F5; font-family:sans-serif; text-align:center; padding:40px;">
+                <h1 style="color:#CCFF00;">RYDA Email Verified ✓</h1>
+                <p style="font-size:16px;">Hi {token_obj.user.username}, your email address has been successfully verified!</p>
+                <p>You can now return to the RYDA Android app and continue onboarding.</p>
+            </body>
+            </html>
+            """
+            return HttpResponse(html_success)
+
+        return Response({'message': 'Email verified successfully.', 'email_verified': True})
+
+
+class ResendVerificationEmailView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email_str = request.data.get('email', '').strip().lower()
+        if not email_str:
+            return Response({'error': 'Email address is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = User.objects.filter(email=email_str).first() or User.objects.filter(username=email_str).first()
+        if not user:
+            return Response({'message': 'If an account exists for this email, a verification link has been sent.'})
+
+        profile = getattr(user, 'rider_profile', None)
+        if profile and profile.email_verified:
+            return Response({'message': 'Your email is already verified.', 'email_verified': True})
+
+        latest = EmailVerificationToken.objects.filter(user=user).first()
+        if latest and (timezone.now() - latest.created_at).total_seconds() < 60:
+            return Response({'error': 'Please wait 60 seconds before requesting another verification email.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        send_verification_email(user, user.email or email_str)
+        return Response({'message': 'Verification email sent successfully.'})
+
+
+class VerificationStatusView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        user = request.user if request.user.is_authenticated else None
+        if not user:
+            email = request.query_params.get('email', '').strip().lower()
+            username = request.query_params.get('username', '').strip()
+            if email:
+                user = User.objects.filter(email=email).first()
+            if not user and username:
+                user = User.objects.filter(username=username).first()
+
+        if not user:
+            return Response({'email_verified': False})
+
+        profile = getattr(user, 'rider_profile', None)
+        return Response({
+            'username': user.username,
+            'email_verified': profile.email_verified if profile else False
+        })
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email_str = request.data.get('email', '').strip().lower()
+        if not email_str:
+            return Response({'error': 'Email address is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = User.objects.filter(email=email_str).first() or User.objects.filter(username=email_str).first()
+        if user and user.email:
+            send_password_reset_email(user, user.email)
+
+        return Response({'message': 'If an account exists with that email, a password reset link has been sent.'})
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token_str = request.data.get('token', '').strip()
+        new_password = request.data.get('new_password', '').strip()
+
+        if not token_str or not new_password:
+            return Response({'error': 'Token and new password are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if len(new_password) < 8:
+            return Response({'error': 'Password must be at least 8 characters long.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        reset_obj = PasswordResetToken.objects.filter(token=token_str, is_used=False).select_related('user').first()
+        if not reset_obj or not reset_obj.is_valid():
+            return Response({'error': 'Password reset link is expired or invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            reset_obj.is_used = True
+            reset_obj.save()
+            user = reset_obj.user
+            user.set_password(new_password)
+            user.save()
+            # Revoke all existing tokens/sessions on password reset
+            Token.objects.filter(user=user).delete()
+
+        return Response({'message': 'Password reset successfully. You can now log in with your new password.'})
 
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]

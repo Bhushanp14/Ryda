@@ -74,7 +74,7 @@ fun ActiveRideScreen(
     trackingState: TrackingState,
     primaryMotorcycle: Motorcycle?,
     motorcycles: List<Motorcycle> = emptyList(),
-    onStartTracking: (isSimulation: Boolean, motorcycleId: String?) -> Unit,
+    onStartTracking: (motorcycleId: String?) -> Unit,
     onPauseTracking: () -> Unit,
     onResumeTracking: () -> Unit,
     onFinishTracking: () -> Unit,
@@ -85,7 +85,6 @@ fun ActiveRideScreen(
     var showShortRideDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showBikeSelectDialog by remember { mutableStateOf(false) }
-    var simulationToggled by remember { mutableStateOf(false) }
 
     var selectedBikeId by remember(primaryMotorcycle, motorcycles) {
         mutableStateOf(primaryMotorcycle?.id ?: motorcycles.firstOrNull()?.id)
@@ -395,46 +394,12 @@ fun ActiveRideScreen(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-
-            // Emulator Simulation Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SurfaceCard, RoundedCornerShape(14.dp))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Demo / Simulation Mode",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Simulate motorcycle ride for emulator testing",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-                Switch(
-                    checked = simulationToggled,
-                    onCheckedChange = { simulationToggled = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = SafetyAmber,
-                        checkedTrackColor = SafetyAmber.copy(alpha = 0.3f)
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // Primary HUD Control Buttons
         if (!trackingState.isTracking) {
             Button(
-                onClick = { onStartTracking(simulationToggled, selectedBikeId) },
+                onClick = { onStartTracking(selectedBikeId) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp),
@@ -447,7 +412,7 @@ fun ActiveRideScreen(
                 Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (simulationToggled) "START SIMULATED RIDE" else "START RECORDING",
+                    text = "START RECORDING",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.sp

@@ -11,7 +11,8 @@ data class Motorcycle(
     val engineCc: Int = 450,
     val nickname: String? = null,
     val isPrimary: Boolean = false,
-    val imageUri: String? = null
+    val imageUri: String? = null,
+    val riderId: String? = null
 ) {
     val displayName: String
         get() = if (!nickname.isNullOrBlank()) "$nickname ($brand $model)" else "$brand $model"

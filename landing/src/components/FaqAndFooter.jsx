@@ -1,4 +1,9 @@
+import { useState } from 'react'
+import LegalModal from './LegalModal'
+
 export default function FaqAndFooter({ onReplayIgnition }) {
+  const [activeLegalTab, setActiveLegalTab] = useState(null)
+
   return (
     <>
       <section className="ryda-section" id="faq">
@@ -44,8 +49,17 @@ export default function FaqAndFooter({ onReplayIgnition }) {
           <a className="btn" href="#beta">
             Join the Beta
           </a>
-          <p style={{ marginTop: 24 }}>
-            Privacy Policy · Contact · Instagram · YouTube ·{' '}
+          <p style={{ marginTop: 24, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px' }}>
+            <button type="button" onClick={() => setActiveLegalTab('privacy')} className="legal-link">Privacy Policy</button>
+            ·
+            <button type="button" onClick={() => setActiveLegalTab('terms')} className="legal-link">Terms</button>
+            ·
+            <button type="button" onClick={() => setActiveLegalTab('cookies')} className="legal-link">Cookies</button>
+            ·
+            <button type="button" onClick={() => setActiveLegalTab('deletion')} className="legal-link">Account Deletion</button>
+            ·
+            <button type="button" onClick={() => setActiveLegalTab('refund')} className="legal-link">Refund Policy</button>
+            ·
             <button
               type="button"
               onClick={onReplayIgnition}
@@ -63,6 +77,10 @@ export default function FaqAndFooter({ onReplayIgnition }) {
           </p>
         </div>
       </footer>
+
+      {activeLegalTab && (
+        <LegalModal initialTab={activeLegalTab} onClose={() => setActiveLegalTab(null)} />
+      )}
     </>
   )
 }

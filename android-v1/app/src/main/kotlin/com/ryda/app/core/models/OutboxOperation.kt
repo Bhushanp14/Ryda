@@ -25,5 +25,6 @@ data class OutboxOperation(
     val timestamp: Long = System.currentTimeMillis(),
     val attemptCount: Int = 0,
     val lastError: String? = null,
-    val status: OutboxStatus = OutboxStatus.PENDING
+    val status: OutboxStatus = OutboxStatus.PENDING,
+    val riderId: String? = null
 )

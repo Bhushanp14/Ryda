@@ -127,3 +127,59 @@ class GoogleAuthIsolationTests(TestCase):
         self.assertEqual(social.uid, 'google_sub_12345')
         self.assertEqual(social.user, user)
 
+
+class EmailVerificationAndResetTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_registration_sends_verification_token(self):
+        res = self.client.post('/api/v1/auth/register/', {
+            'username': 'new_rider',
+            'email': 'new_rider@example.com',
+            'password': 'Password123!'
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(res.json()['email_verified'])
+
+        # Verify token was created
+        user = User.objects.get(username='new_rider')
+        profile = RiderProfile.objects.get(user=user)
+        self.assertFalse(profile.email_verified)
+        tokens = user.email_verification_tokens.all()
+        self.assertEqual(tokens.count(), 1)
+        token = tokens.first().token
+
+        # Confirm verification via POST API
+        v_res = self.client.post('/api/v1/auth/verify-email/', {'token': token}, format='json')
+        self.assertEqual(v_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(v_res.json()['email_verified'])
+
+        profile.refresh_from_db()
+        self.assertTrue(profile.email_verified)
+
+    def test_password_reset_flow(self):
+        user = User.objects.create_user(username='reset_user', email='reset_user@example.com', password='OldPassword123!')
+
+        # Request password reset
+        req_res = self.client.post('/api/v1/auth/password-reset/request/', {'email': 'reset_user@example.com'}, format='json')
+        self.assertEqual(req_res.status_code, status.HTTP_200_OK)
+
+        tokens = user.password_reset_tokens.all()
+        self.assertEqual(tokens.count(), 1)
+        reset_token = tokens.first().token
+
+        # Confirm reset
+        confirm_res = self.client.post('/api/v1/auth/password-reset/confirm/', {
+            'token': reset_token,
+            'new_password': 'NewPassword123!'
+        }, format='json')
+        self.assertEqual(confirm_res.status_code, status.HTTP_200_OK)
+
+        # Login with new password
+        login_res = self.client.post('/api/v1/auth/login/', {
+            'username': 'reset_user',
+            'password': 'NewPassword123!'
+        }, format='json')
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+
+

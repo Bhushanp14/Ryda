@@ -14,6 +14,17 @@ if (localPropertiesFile.exists()) {
 }
 val mapsApiKey = (localProperties.getProperty("MAPS_API_KEY") ?: System.getenv("MAPS_API_KEY") ?: "").trim()
 
+val releaseStoreFile = (localProperties.getProperty("RELEASE_STORE_FILE") ?: System.getenv("RELEASE_STORE_FILE"))?.trim()
+val releaseStorePassword = (localProperties.getProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD"))?.trim()
+val releaseKeyAlias = (localProperties.getProperty("RELEASE_KEY_ALIAS") ?: System.getenv("RELEASE_KEY_ALIAS"))?.trim()
+val releaseKeyPassword = (localProperties.getProperty("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_KEY_PASSWORD"))?.trim()
+
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
+                        !releaseStorePassword.isNullOrBlank() &&
+                        !releaseKeyAlias.isNullOrBlank() &&
+                        !releaseKeyPassword.isNullOrBlank() &&
+                        file(releaseStoreFile).exists()
+
 android {
   namespace = "com.ryda.app"
   compileSdk = 36
@@ -26,10 +37,35 @@ android {
     manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
   }
 
+  signingConfigs {
+    create("release") {
+      if (hasReleaseSigning) {
+        storeFile = file(releaseStoreFile!!)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
+  }
+
   buildTypes {
+    debug {
+      buildConfigField("String", "PROD_BASE_URL", "\"\"")
+      buildConfigField("Boolean", "IS_PRODUCTION", "false")
+    }
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      buildConfigField("String", "PROD_BASE_URL", "\"https://api.ryda.bhushanparab.com/api/v1/\"")
+      buildConfigField("Boolean", "IS_PRODUCTION", "true")
+      if (!hasReleaseSigning) {
+        throw GradleException(
+          "Release build failed: Missing or invalid release signing configuration. " +
+          "Ensure RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD " +
+          "are properly configured in local.properties or environment variables, and that the keystore file exists."
+        )
+      }
+      signingConfig = signingConfigs.getByName("release")
     }
   }
   compileOptions {
@@ -40,7 +76,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

@@ -68,13 +68,20 @@ class ClubRideWebSocketClient(
         }
 
         val origin = RetrofitBuilder.getServerOrigin()
-        val wsOrigin = when {
-            origin.startsWith("https://") -> origin.replaceFirst("https://", "wss://")
-            origin.startsWith("http://") -> origin.replaceFirst("http://", "ws://")
-            else -> "ws://$origin"
+        val wsOrigin = if (com.ryda.app.BuildConfig.IS_PRODUCTION) {
+            RetrofitBuilder.validateProductionWebSocketOrigin(origin)
+        } else {
+            when {
+                origin.startsWith("https://") -> origin.replaceFirst("https://", "wss://")
+                origin.startsWith("http://") -> origin.replaceFirst("http://", "ws://")
+                else -> "ws://$origin"
+            }
         }
-        val url = "$wsOrigin/ws/club-rides/$sessionId/location/?token=$authToken"
-        val request = Request.Builder().url(url).build()
+        val url = "$wsOrigin/ws/club-rides/$sessionId/location/"
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Token $authToken")
+            .build()
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {

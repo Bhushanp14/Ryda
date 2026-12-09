@@ -52,3 +52,43 @@ class UserSocialAuth(models.Model):
 
     def __str__(self):
         return f"{self.provider}:{self.uid} -> {self.user.username}"
+
+
+class EmailVerificationToken(models.Model):
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='email_verification_tokens')
+    email = models.EmailField()
+    token = models.CharField(max_length=64, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    is_used = models.BooleanField(default=False)
+
+    class Meta:
+        app_label = 'accounts'
+        ordering = ['-created_at']
+
+    def is_valid(self):
+        from django.utils import timezone
+        return not self.is_used and self.expires_at > timezone.now()
+
+    def __str__(self):
+        return f"EmailVerifyToken for {self.user.username} ({self.email})"
+
+
+class PasswordResetToken(models.Model):
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, related_name='password_reset_tokens')
+    email = models.EmailField()
+    token = models.CharField(max_length=64, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    is_used = models.BooleanField(default=False)
+
+    class Meta:
+        app_label = 'accounts'
+        ordering = ['-created_at']
+
+    def is_valid(self):
+        from django.utils import timezone
+        return not self.is_used and self.expires_at > timezone.now()
+
+    def __str__(self):
+        return f"PasswordResetToken for {self.user.username} ({self.email})"

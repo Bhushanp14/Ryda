@@ -27,9 +27,13 @@ class AuthRepository(private val context: Context) {
         return try {
             val response = api.register(RegisterRequest(username, email, password))
             if (response.isSuccessful) {
-                val token = response.body()?.token ?: return AuthResult.Error("Empty token")
-                dataStore.saveToken(token, username)
-                AuthResult.Success(username)
+                val body = response.body()
+                val token = body?.token ?: return AuthResult.Error("Empty token")
+                val canonicalUsername = body.username?.takeIf { it.isNotBlank() } ?: username
+                dataStore.saveToken(token, canonicalUsername)
+                com.ryda.app.data.repository.RydaRepository.getInstance(context)
+                    .onAccountAuthenticated(canonicalUsername)
+                AuthResult.Success(canonicalUsername)
             } else {
                 val body = response.errorBody()?.string() ?: "Registration failed"
                 AuthResult.Error(parseError(body))
@@ -43,9 +47,13 @@ class AuthRepository(private val context: Context) {
         return try {
             val response = api.login(LoginRequest(username, password))
             if (response.isSuccessful) {
-                val token = response.body()?.token ?: return AuthResult.Error("Empty token")
-                dataStore.saveToken(token, username)
-                AuthResult.Success(username)
+                val body = response.body()
+                val token = body?.token ?: return AuthResult.Error("Empty token")
+                val canonicalUsername = body.username?.takeIf { it.isNotBlank() } ?: username
+                dataStore.saveToken(token, canonicalUsername)
+                com.ryda.app.data.repository.RydaRepository.getInstance(context)
+                    .onAccountAuthenticated(canonicalUsername)
+                AuthResult.Success(canonicalUsername)
             } else {
                 val body = response.errorBody()?.string() ?: "Login failed"
                 AuthResult.Error(parseError(body))
@@ -61,8 +69,10 @@ class AuthRepository(private val context: Context) {
             if (response.isSuccessful) {
                 val body = response.body() ?: return AuthResult.Error("Empty response body")
                 val token = body.token ?: return AuthResult.Error("Empty token")
-                val username = body.username ?: "google_user"
+                val username = body.username?.takeIf { it.isNotBlank() } ?: "google_user"
                 dataStore.saveToken(token, username)
+                com.ryda.app.data.repository.RydaRepository.getInstance(context)
+                    .onAccountAuthenticated(username)
                 AuthResult.Success(username)
             } else {
                 val body = response.errorBody()?.string() ?: "Google authentication failed"
@@ -73,8 +83,65 @@ class AuthRepository(private val context: Context) {
         }
     }
 
+    suspend fun requestPasswordReset(email: String): AuthResult {
+        return try {
+            val response = api.requestPasswordReset(mapOf("email" to email.trim()))
+            if (response.isSuccessful) {
+                val msg = response.body()?.get("message") ?: "Password reset link sent to your email."
+                AuthResult.Success(msg)
+            } else {
+                val body = response.errorBody()?.string() ?: "Failed to request password reset"
+                AuthResult.Error(parseError(body))
+            }
+        } catch (e: Exception) {
+            AuthResult.Error("Network error: ${e.message}")
+        }
+    }
+
+    suspend fun confirmPasswordReset(token: String, newPassword: String): AuthResult {
+        return try {
+            val response = api.confirmPasswordReset(mapOf("token" to token.trim(), "new_password" to newPassword))
+            if (response.isSuccessful) {
+                val msg = response.body()?.get("message") ?: "Password reset successfully."
+                AuthResult.Success(msg)
+            } else {
+                val body = response.errorBody()?.string() ?: "Failed to reset password"
+                AuthResult.Error(parseError(body))
+            }
+        } catch (e: Exception) {
+            AuthResult.Error("Network error: ${e.message}")
+        }
+    }
+
+    suspend fun resendVerificationEmail(email: String): AuthResult {
+        return try {
+            val response = api.resendVerificationEmail(mapOf("email" to email.trim()))
+            if (response.isSuccessful) {
+                val msg = response.body()?.get("message") ?: "Verification email sent."
+                AuthResult.Success(msg)
+            } else {
+                val body = response.errorBody()?.string() ?: "Failed to send verification email"
+                AuthResult.Error(parseError(body))
+            }
+        } catch (e: Exception) {
+            AuthResult.Error("Network error: ${e.message}")
+        }
+    }
+
+    suspend fun checkVerificationStatus(email: String = "", username: String = ""): Boolean {
+        return try {
+            val response = api.getVerificationStatus(email = email.trim(), username = username.trim())
+            if (response.isSuccessful) {
+                response.body()?.get("email_verified") ?: false
+            } else false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun logout() {
         try { api.logout() } catch (_: Exception) {}
+        com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
         dataStore.clearToken()
         com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
     }
@@ -82,10 +149,12 @@ class AuthRepository(private val context: Context) {
     suspend fun deleteAccount(): Boolean {
         return try {
             val response = api.deleteAccount()
+            com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
             dataStore.clearToken()
             com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
             response.isSuccessful
         } catch (e: Exception) {
+            com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
             dataStore.clearToken()
             com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
             false
@@ -93,10 +162,34 @@ class AuthRepository(private val context: Context) {
     }
 
     private fun parseError(raw: String): String {
-        // Basic extraction — avoids a full JSON dep at this layer
-        return raw.replace(Regex("[{}\"\\\\'\\[\\]]"), "")
-            .replace("non_field_errors:", "")
-            .trim()
-            .take(120)
+        try {
+            if (raw.contains("IntegrityError") || raw.contains("UNIQUE constraint failed") || raw.contains("already exists")) {
+                return "This username or email is already registered. Please sign in or use another."
+            }
+            if (raw.contains("ObjectDoesNotExist") || raw.contains("does not exist")) {
+                return "Account not found. Please check your details."
+            }
+            if (raw.contains("Invalid credentials") || raw.contains("No active account found")) {
+                return "Invalid username or password. Please try again."
+            }
+            if (raw.contains("Token is invalid") || raw.contains("expired")) {
+                return "Your session has expired. Please sign in again."
+            }
+            if (raw.contains("Internal Server Error") || raw.contains("HTTP 500")) {
+                return "Something went wrong on our end. Please try again later."
+            }
+
+            val cleaned = raw.replace(Regex("[{}\"\\\\'\\[\\]]"), " ")
+                .replace("non_field_errors:", "")
+                .replace("username:", "Username: ")
+                .replace("email:", "Email: ")
+                .replace("password:", "Password: ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+
+            return if (cleaned.isNotBlank()) cleaned.take(140) else "An unexpected error occurred. Please try again."
+        } catch (_: Exception) {
+            return "An unexpected error occurred. Please try again."
+        }
     }
 }

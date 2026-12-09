@@ -52,10 +52,19 @@ data class AccountRestorationReport(
     val completedAt: Long = 0L
 )
 
+sealed class OnboardingStatusResult {
+    object Completed : OnboardingStatusResult()
+    object Incomplete : OnboardingStatusResult()
+    data class Error(val message: String) : OnboardingStatusResult()
+}
+
 class RydaRepository private constructor(private val context: Context) {
 
     private val db = RydaDatabaseHelper.getInstance(context)
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val sessionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile private var refreshJob: kotlinx.coroutines.Job? = null
+    @Volatile private var restoreJob: kotlinx.coroutines.Job? = null
 
     private val _completedRides = MutableStateFlow<List<Ride>>(emptyList())
     val completedRides: StateFlow<List<Ride>> = _completedRides.asStateFlow()
@@ -84,13 +93,30 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
+    fun onAccountAuthenticated(username: String) {
+        sessionGeneration.incrementAndGet()
+        refreshJob?.cancel()
+        restoreJob?.cancel()
+        _completedRides.value = emptyList()
+        _motorcycles.value = emptyList()
+        _riderProfile.value = RiderProfile(username = username)
+        _restorationStatus.value = AccountRestorationReport()
+        refreshAll()
+    }
+
     fun refreshAll() {
-        scope.launch {
+        val gen = sessionGeneration.get()
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             val tokenDs = TokenDataStore.getInstance(context)
             val currentUsername = tokenDs.usernameFlow.first() ?: ""
-            _completedRides.value = db.getAllCompletedRides(currentUsername)
-            _motorcycles.value = db.getAllMotorcycles()
-            _riderProfile.value = db.getRiderProfile()
+            val rides = db.getAllCompletedRides(currentUsername)
+            val bikes = db.getAllMotorcycles(currentUsername)
+            val profile = db.getRiderProfile()
+            if (sessionGeneration.get() != gen) return@launch
+            _completedRides.value = rides
+            _motorcycles.value = bikes
+            _riderProfile.value = profile
         }
     }
 
@@ -118,9 +144,13 @@ class RydaRepository private constructor(private val context: Context) {
                 } else {
                     motorcycle.imageUri
                 }
-                val finalMoto = motorcycle.copy(imageUri = persistentImageUri)
-
                 val tokenDs = TokenDataStore.getInstance(context)
+                val currentUsername = tokenDs.usernameFlow.first() ?: ""
+                val finalMoto = motorcycle.copy(
+                    imageUri = persistentImageUri,
+                    riderId = motorcycle.riderId?.takeIf { it.isNotBlank() } ?: currentUsername
+                )
+
                 if (tokenDs.isLoggedIn()) {
                     val api = RetrofitBuilder.getService(tokenDs)
                     try {
@@ -140,12 +170,13 @@ class RydaRepository private constructor(private val context: Context) {
                     }
                 }
                 db.insertMotorcycle(finalMoto)
-                _motorcycles.value = db.getAllMotorcycles()
+                _motorcycles.value = db.getAllMotorcycles(currentUsername)
             } catch (e: Exception) {
                 android.util.Log.e("RYDA_REPO", "addMotorcycle error: ${e.message}", e)
                 try {
-                    db.insertMotorcycle(motorcycle)
-                    _motorcycles.value = db.getAllMotorcycles()
+                    val currentUsername = TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
+                    db.insertMotorcycle(motorcycle.copy(riderId = motorcycle.riderId ?: currentUsername))
+                    _motorcycles.value = db.getAllMotorcycles(currentUsername)
                 } catch (_: Exception) {}
             }
         }
@@ -159,9 +190,13 @@ class RydaRepository private constructor(private val context: Context) {
                 } else {
                     motorcycle.imageUri
                 }
-                val finalMoto = motorcycle.copy(imageUri = persistentImageUri)
-
                 val tokenDs = TokenDataStore.getInstance(context)
+                val currentUsername = tokenDs.usernameFlow.first() ?: ""
+                val finalMoto = motorcycle.copy(
+                    imageUri = persistentImageUri,
+                    riderId = motorcycle.riderId?.takeIf { it.isNotBlank() } ?: currentUsername
+                )
+
                 if (tokenDs.isLoggedIn()) {
                     val api = RetrofitBuilder.getService(tokenDs)
                     try {
@@ -182,12 +217,13 @@ class RydaRepository private constructor(private val context: Context) {
                     }
                 }
                 db.updateMotorcycle(finalMoto)
-                _motorcycles.value = db.getAllMotorcycles()
+                _motorcycles.value = db.getAllMotorcycles(currentUsername)
             } catch (e: Exception) {
                 android.util.Log.e("RYDA_REPO", "updateMotorcycle error: ${e.message}", e)
                 try {
-                    db.updateMotorcycle(motorcycle)
-                    _motorcycles.value = db.getAllMotorcycles()
+                    val currentUsername = TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
+                    db.updateMotorcycle(motorcycle.copy(riderId = motorcycle.riderId ?: currentUsername))
+                    _motorcycles.value = db.getAllMotorcycles(currentUsername)
                 } catch (_: Exception) {}
             }
         }
@@ -195,15 +231,17 @@ class RydaRepository private constructor(private val context: Context) {
 
     fun setPrimaryMotorcycle(bikeId: String) {
         scope.launch {
-            db.setPrimaryMotorcycle(bikeId)
-            _motorcycles.value = db.getAllMotorcycles()
+            val currentUsername = TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
+            db.setPrimaryMotorcycle(bikeId, currentUsername)
+            _motorcycles.value = db.getAllMotorcycles(currentUsername)
         }
     }
 
     fun deleteMotorcycle(bikeId: String) {
         scope.launch {
+            val currentUsername = TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
             db.deleteMotorcycle(bikeId)
-            _motorcycles.value = db.getAllMotorcycles()
+            _motorcycles.value = db.getAllMotorcycles(currentUsername)
             try {
                 val tokenDs = TokenDataStore.getInstance(context)
                 if (tokenDs.isLoggedIn()) {
@@ -364,20 +402,28 @@ class RydaRepository private constructor(private val context: Context) {
     }
 
     fun clearUserDataOnLogout() {
+        sessionGeneration.incrementAndGet()
+        refreshJob?.cancel()
+        restoreJob?.cancel()
         db.clearAllUserData()
         _completedRides.value = emptyList()
         _motorcycles.value = emptyList()
         _riderProfile.value = RiderProfile(id = "", displayName = "", username = "")
+        _restorationStatus.value = AccountRestorationReport()
     }
 
-    private suspend fun restoreProfile(api: RydaApiService): ModuleRestoreResult {
+    private suspend fun restoreProfile(api: RydaApiService, expectedGeneration: Long): ModuleRestoreResult {
         logRestore("Starting module: Profile [GET profile/me/]")
         return try {
             val resp = api.getProfile()
+            if (sessionGeneration.get() != expectedGeneration) {
+                return ModuleRestoreResult("Profile", isSuccess = false, failureReason = "Stale session")
+            }
             if (resp.isSuccessful && resp.body() != null) {
                 val p = resp.body()!!
                 val currentLocal = db.getRiderProfile()
                 val updatedLocal = currentLocal.copy(
+                    username = p.username.ifBlank { currentLocal.username },
                     displayName = p.displayName.ifBlank { p.username },
                     bio = p.bio,
                     city = p.city,
@@ -415,17 +461,24 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    private suspend fun restoreMotorcycles(api: RydaApiService): ModuleRestoreResult {
+    private suspend fun restoreMotorcycles(
+        api: RydaApiService,
+        activeUsername: String,
+        expectedGeneration: Long
+    ): ModuleRestoreResult {
         logRestore("Starting module: Motorcycles [GET garage/motorcycles/]")
         return try {
             val resp = api.getMotorcycles()
+            if (sessionGeneration.get() != expectedGeneration) {
+                return ModuleRestoreResult("Motorcycles", isSuccess = false, failureReason = "Stale session")
+            }
             if (resp.isSuccessful) {
                 val remoteBikes = resp.body().orEmpty()
                 logRestore("Retrieved ${remoteBikes.size} motorcycle(s) from cloud.")
                 var persistedCount = 0
                 remoteBikes.forEach { bikeDto ->
                     try {
-                        val existing = db.getAllMotorcycles().firstOrNull { it.id == bikeDto.id }
+                        val existing = db.getAllMotorcycles(activeUsername).firstOrNull { it.id == bikeDto.id }
                         val motorcycle = Motorcycle(
                             id = bikeDto.id,
                             brand = bikeDto.displayBrand,
@@ -434,7 +487,8 @@ class RydaRepository private constructor(private val context: Context) {
                             nickname = bikeDto.nickname?.ifBlank { null },
                             engineCc = bikeDto.engineCc,
                             isPrimary = bikeDto.isPrimary,
-                            imageUri = existing?.imageUri
+                            imageUri = existing?.imageUri,
+                            riderId = activeUsername
                         )
                         db.insertMotorcycle(motorcycle)
                         persistedCount++
@@ -469,10 +523,17 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    private suspend fun restoreRides(api: RydaApiService): ModuleRestoreResult {
+    private suspend fun restoreRides(
+        api: RydaApiService,
+        activeUsername: String,
+        expectedGeneration: Long
+    ): ModuleRestoreResult {
         logRestore("Starting module: Rides [GET rides/]")
         return try {
             val resp = api.listRides()
+            if (sessionGeneration.get() != expectedGeneration) {
+                return ModuleRestoreResult("Rides", isSuccess = false, failureReason = "Stale session")
+            }
             if (resp.isSuccessful) {
                 val remoteRides = resp.body().orEmpty()
                 logRestore("Retrieved ${remoteRides.size} ride(s) from cloud.")
@@ -522,7 +583,8 @@ class RydaRepository private constructor(private val context: Context) {
                             syncStatus = SyncStatus.SYNCED,
                             isPrivate = r.isPrivate,
                             photoUri = finalPhotoUri,
-                            clubRideSessionId = r.clubRideSessionId ?: existing?.clubRideSessionId
+                            clubRideSessionId = r.clubRideSessionId ?: existing?.clubRideSessionId,
+                            riderId = activeUsername
                         )
 
                         if (existing == null) {
@@ -703,7 +765,8 @@ class RydaRepository private constructor(private val context: Context) {
         logRestore("========== RESTORATION STARTED (retryFailedOnly=$failedModulesOnly) ==========")
 
         val tokenDs = TokenDataStore.getInstance(context)
-        if (!tokenDs.isLoggedIn()) {
+        val activeUsername = tokenDs.usernameFlow.first() ?: ""
+        if (!tokenDs.isLoggedIn() || activeUsername.isBlank()) {
             logRestore("Aborted: User is not logged in.")
             _restorationStatus.value = AccountRestorationReport(
                 state = RestorationState.NOT_STARTED,
@@ -712,6 +775,10 @@ class RydaRepository private constructor(private val context: Context) {
             )
             return@withContext
         }
+
+        val expectedGen = sessionGeneration.get()
+        restoreJob?.cancel()
+        restoreJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
 
         _restorationStatus.value = _restorationStatus.value.copy(
             state = RestorationState.RESTORING,
@@ -724,7 +791,7 @@ class RydaRepository private constructor(private val context: Context) {
         try {
             try {
                 if (!failedModulesOnly || currentResults["Profile"]?.isSuccess != true) {
-                    currentResults["Profile"] = restoreProfile(api)
+                    currentResults["Profile"] = restoreProfile(api, expectedGen)
                 }
             } catch (e: Throwable) {
                 val err = "${e.javaClass.simpleName}: ${e.message}"
@@ -732,9 +799,11 @@ class RydaRepository private constructor(private val context: Context) {
                 currentResults["Profile"] = ModuleRestoreResult(moduleName = "Profile", isSuccess = false, failureReason = err)
             }
 
+            if (sessionGeneration.get() != expectedGen) return@withContext
+
             try {
                 if (!failedModulesOnly || currentResults["Motorcycles"]?.isSuccess != true) {
-                    currentResults["Motorcycles"] = restoreMotorcycles(api)
+                    currentResults["Motorcycles"] = restoreMotorcycles(api, activeUsername, expectedGen)
                 }
             } catch (e: Throwable) {
                 val err = "${e.javaClass.simpleName}: ${e.message}"
@@ -742,9 +811,11 @@ class RydaRepository private constructor(private val context: Context) {
                 currentResults["Motorcycles"] = ModuleRestoreResult(moduleName = "Motorcycles", isSuccess = false, failureReason = err)
             }
 
+            if (sessionGeneration.get() != expectedGen) return@withContext
+
             try {
                 if (!failedModulesOnly || currentResults["Rides"]?.isSuccess != true) {
-                    currentResults["Rides"] = restoreRides(api)
+                    currentResults["Rides"] = restoreRides(api, activeUsername, expectedGen)
                 }
             } catch (e: Throwable) {
                 val err = "${e.javaClass.simpleName}: ${e.message}"
@@ -772,30 +843,34 @@ class RydaRepository private constructor(private val context: Context) {
                 currentResults["Clubs"] = ModuleRestoreResult(moduleName = "Clubs", isSuccess = false, failureReason = err)
             }
         } finally {
-            try {
-                recalculateAggregates()
-            } catch (e: Exception) {
-                logRestoreError("Failed recalculating aggregates: ${e.message}")
-            }
-            refreshAll()
-            logRestore("refreshAll() executed successfully. SQLite data reloaded into Compose StateFlows.")
+            if (sessionGeneration.get() == expectedGen) {
+                try {
+                    recalculateAggregates(activeUsername)
+                } catch (e: Exception) {
+                    logRestoreError("Failed recalculating aggregates: ${e.message}")
+                }
+                refreshAll()
+                logRestore("refreshAll() executed successfully. SQLite data reloaded into Compose StateFlows.")
 
-            val totalModules = currentResults.size
-            val successCount = currentResults.values.count { it.isSuccess }
-            val finalState = when {
-                totalModules > 0 && successCount == totalModules -> RestorationState.COMPLETED
-                successCount > 0 -> RestorationState.PARTIALLY_RESTORED
-                else -> RestorationState.FAILED
-            }
+                val totalModules = currentResults.size
+                val successCount = currentResults.values.count { it.isSuccess }
+                val finalState = when {
+                    totalModules > 0 && successCount == totalModules -> RestorationState.COMPLETED
+                    successCount > 0 -> RestorationState.PARTIALLY_RESTORED
+                    else -> RestorationState.FAILED
+                }
 
-            val completedAt = System.currentTimeMillis()
-            _restorationStatus.value = AccountRestorationReport(
-                state = finalState,
-                moduleResults = currentResults.toMap(),
-                startedAt = startedAt,
-                completedAt = completedAt
-            )
-            logRestore("========== RESTORATION FINISHED: $finalState ($successCount/$totalModules succeeded in ${completedAt - startedAt}ms) ==========")
+                val completedAt = System.currentTimeMillis()
+                _restorationStatus.value = AccountRestorationReport(
+                    state = finalState,
+                    moduleResults = currentResults.toMap(),
+                    startedAt = startedAt,
+                    completedAt = completedAt
+                )
+                logRestore("========== RESTORATION FINISHED: $finalState ($successCount/$totalModules succeeded in ${completedAt - startedAt}ms) ==========")
+            } else {
+                logRestore("========== RESTORATION DISCARDED (stale session) ==========")
+            }
         }
     }
 
@@ -803,8 +878,9 @@ class RydaRepository private constructor(private val context: Context) {
         restoreAccountDataFromCloud(failedModulesOnly = true)
     }
 
-    fun getIncompleteRide(): Ride? {
-        return db.getIncompleteRide()
+    suspend fun getIncompleteRide(): Ride? = withContext(Dispatchers.IO) {
+        val currentUsername = TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
+        db.getIncompleteRide(currentUsername)
     }
 
     fun finishIncompleteRide(rideId: String): Ride? {
@@ -938,8 +1014,13 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    fun recalculateAggregates() {
-        val rides = db.getAllCompletedRides()
+    fun recalculateAggregates(currentUserId: String = "") {
+        val resolvedUserId = if (currentUserId.isNotBlank()) currentUserId else {
+            kotlinx.coroutines.runBlocking {
+                TokenDataStore.getInstance(context).usernameFlow.first() ?: ""
+            }
+        }
+        val rides = db.getAllCompletedRides(resolvedUserId)
         val totalRides = rides.size
         val totalDistanceKm = rides.sumOf { it.totalDistanceMeters } / 1000.0
         val totalMovingSecs = rides.sumOf { it.movingTimeSeconds }
@@ -960,16 +1041,11 @@ class RydaRepository private constructor(private val context: Context) {
             val tokenDs = TokenDataStore.getInstance(context)
             val api = RetrofitBuilder.getService(tokenDs)
             val res = api.getCommunityFeed(tab)
-            if (res.isSuccessful && !res.body().isNullOrEmpty()) res.body() else null
+            if (res.isSuccessful && res.body() != null) res.body() else null
         } catch (_: Exception) {
             null
         }
-        val posts = remote ?: db.getAllCommunityPosts()
-        return if (tab == "following") {
-            posts.filter { it.isFollowingAuthor || it.authorId == 1 }
-        } else {
-            posts
-        }
+        return remote ?: db.getAllCommunityPosts()
     }
 
     suspend fun createCommunityPost(req: PostCreateRequest): CommunityPost? {
@@ -1061,7 +1137,7 @@ class RydaRepository private constructor(private val context: Context) {
             if (tokenDs.isLoggedIn()) {
                 val api = RetrofitBuilder.getService(tokenDs)
                 val res = api.getClubs(city)
-                if (res.isSuccessful && !res.body().isNullOrEmpty()) {
+                if (res.isSuccessful && res.body() != null) {
                     res.body()!!.map { remoteClub ->
                         val localMatch = localClubs.firstOrNull { it.id == remoteClub.id || it.name.equals(remoteClub.name, true) }
                         val merged = remoteClub.copy(
@@ -1524,7 +1600,8 @@ class RydaRepository private constructor(private val context: Context) {
                                 speedKmh = ptDto.speedKmh
                             )
                         }
-                        return@withContext pts
+                        db.insertGpsPointsBatch(pts)
+                        return@withContext db.getPointsForRide(rideId).ifEmpty { pts }
                     }
                 }
             }
@@ -1539,6 +1616,81 @@ class RydaRepository private constructor(private val context: Context) {
             val res = api.markNotificationRead(notifId)
             res.isSuccessful
         } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun getOnboardingStatusResult(): OnboardingStatusResult = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext OnboardingStatusResult.Completed
+            val api = RetrofitBuilder.getService(tokenDs)
+            val resp = api.getOnboardingStatus()
+            if (resp.isSuccessful && resp.body() != null) {
+                val completed = resp.body()!!.profile?.onboardingCompleted == true || resp.body()!!.onboardingCompleted
+                if (completed) OnboardingStatusResult.Completed else OnboardingStatusResult.Incomplete
+            } else {
+                OnboardingStatusResult.Error("HTTP ${resp.code()}")
+            }
+        } catch (e: Exception) {
+            Log.e("RYDA_REPO", "Failed getting onboarding status: ${e.message}")
+            OnboardingStatusResult.Error(e.message ?: "Network error")
+        }
+    }
+
+    suspend fun getOnboardingStatus(): Boolean =
+        getOnboardingStatusResult() is OnboardingStatusResult.Completed
+
+    suspend fun submitOnboarding(
+        displayName: String,
+        bio: String,
+        city: String,
+        ageConfirmed: Boolean,
+        termsVersion: String,
+        privacyVersion: String,
+        marketingOptIn: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val req = com.ryda.app.core.network.OnboardingRequest(
+                displayName = displayName,
+                bio = bio,
+                city = city,
+                ageEligibilityConfirmed = ageConfirmed,
+                termsAcceptedVersion = termsVersion,
+                privacyAcknowledgedVersion = privacyVersion,
+                marketingConsentOptIn = marketingOptIn
+            )
+            val resp = api.submitOnboarding(req)
+            if (resp.isSuccessful) {
+                refreshAll()
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            Log.e("RYDA_REPO", "Failed submitting onboarding: ${e.message}")
+            false
+        }
+    }
+
+    suspend fun exportUserDataJson(context: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext false
+            val api = RetrofitBuilder.getService(tokenDs)
+            val resp = api.exportData()
+            if (resp.isSuccessful && resp.body() != null) {
+                val jsonString = resp.body()!!.string()
+                val file = java.io.File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "ryda_data_export_${System.currentTimeMillis()}.json")
+                file.writeText(jsonString)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            Log.e("RYDA_REPO", "Export error: ${e.message}")
             false
         }
     }

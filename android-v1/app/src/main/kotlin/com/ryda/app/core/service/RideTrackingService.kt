@@ -1,5 +1,7 @@
 package com.ryda.app.core.service
 
+import kotlinx.coroutines.flow.first
+
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,6 +14,7 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -266,7 +269,7 @@ class RideTrackingService : Service() {
     private fun startTracking(
         motorcycleId: String?,
         title: String,
-        isSimulation: Boolean,
+        isSimulation: Boolean = false,
         rideIdOverride: String? = null,
         clubRideSessionId: String? = null
     ) {
@@ -276,9 +279,13 @@ class RideTrackingService : Service() {
         acquireWakeLock()
         lastLocationUpdateMonotonicMs = SystemClock.elapsedRealtime()
 
+        val activeUsername = kotlinx.coroutines.runBlocking {
+            com.ryda.app.core.auth.TokenDataStore.getInstance(this@RideTrackingService).usernameFlow.first() ?: ""
+        }
+
         // Prevent duplicate individual ride for the same Club Ride session
         if (clubRideSessionId != null) {
-            val existingSessionRide = dbHelper.getRideByClubSessionId(clubRideSessionId)
+            val existingSessionRide = dbHelper.getRideByClubSessionId(clubRideSessionId, activeUsername)
             if (existingSessionRide != null) {
                 if (existingSessionRide.status == RideStatus.RECORDING || existingSessionRide.status == RideStatus.PAUSED) {
                     recoverTracking(existingSessionRide.id)
@@ -298,7 +305,8 @@ class RideTrackingService : Service() {
             title = title,
             status = RideStatus.RECORDING,
             startTime = System.currentTimeMillis(),
-            clubRideSessionId = clubRideSessionId
+            clubRideSessionId = clubRideSessionId,
+            riderId = activeUsername
         )
         dbHelper.insertRide(initialRide)
 
@@ -456,19 +464,23 @@ class RideTrackingService : Service() {
     }
 
     private fun saveCurrentProgress() {
-        val state = _trackingState.value
-        val rideId = state.currentRideId ?: return
-        val currentRide = dbHelper.getRideById(rideId) ?: return
+        try {
+            val state = _trackingState.value
+            val rideId = state.currentRideId ?: return
+            val currentRide = dbHelper.getRideById(rideId) ?: return
 
-        dbHelper.updateRide(
-            currentRide.copy(
-                totalDistanceMeters = state.totalDistanceMeters,
-                movingTimeSeconds = state.movingTimeSeconds,
-                elapsedTimeSeconds = state.elapsedTimeSeconds,
-                maxSpeedKmh = state.maxSpeedKmh,
-                avgSpeedKmh = state.averageSpeedKmh
+            dbHelper.updateRide(
+                currentRide.copy(
+                    totalDistanceMeters = state.totalDistanceMeters,
+                    movingTimeSeconds = state.movingTimeSeconds,
+                    elapsedTimeSeconds = state.elapsedTimeSeconds,
+                    maxSpeedKmh = state.maxSpeedKmh,
+                    avgSpeedKmh = state.averageSpeedKmh
+                )
             )
-        )
+        } catch (e: Exception) {
+            Log.e("RideTrackingService", "Error saving progress: ${e.message}")
+        }
     }
 
     private fun pauseTracking() {
@@ -530,91 +542,6 @@ class RideTrackingService : Service() {
         _trackingState.value = TrackingState()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    // --- REALISTIC MOTORCYCLE SIMULATION FOR EMULATOR TESTING ---
-
-    private data class SimWaypoint(val lat: Double, val lon: Double, val alt: Double, val targetSpeedKmh: Double)
-
-    private fun startSimulation(rideId: String) {
-        simulationJob?.cancel()
-        simulationJob = serviceScope.launch {
-            // Route A: Mumbai to Lonavala via Old NH4 Highway (Ghat climb)
-            val routeA = listOf(
-                SimWaypoint(18.9894, 73.1175, 30.0, 75.0),   // Panvel
-                SimWaypoint(18.9482, 73.1812, 45.0, 85.0),   // Shedung Toll
-                SimWaypoint(18.9054, 73.2355, 75.0, 92.0),   // Chowk Junction
-                SimWaypoint(18.8352, 73.2981, 95.0, 98.0),   // Khalapur Straight (Max Speed ~98 km/h)
-                SimWaypoint(18.7885, 73.3482, 110.0, 55.0),  // Khopoli Base
-                SimWaypoint(18.7620, 73.3650, 380.0, 42.0),  // Bhor Ghat Hairpin
-                SimWaypoint(18.7554, 73.3762, 580.0, 48.0),  // Khandala Top
-                SimWaypoint(18.7502, 73.4065, 625.0, 65.0)   // Lonavala Peak
-            )
-
-            // Route B: Pune to Malshej Ghat
-            val routeB = listOf(
-                SimWaypoint(18.5524, 73.8268, 560.0, 65.0),  // Pune
-                SimWaypoint(18.7602, 73.8584, 605.0, 85.0),  // Chakan
-                SimWaypoint(18.9621, 73.9125, 620.0, 95.0),  // Pabal Phata
-                SimWaypoint(19.1178, 73.9805, 650.0, 98.0),  // Narayangaon Straight (Max Speed ~98 km/h)
-                SimWaypoint(19.2215, 74.1025, 640.0, 80.0),  // Alephata Junction
-                SimWaypoint(19.2604, 73.9002, 620.0, 60.0),  // Otur Valley
-                SimWaypoint(19.3408, 73.7725, 710.0, 38.0),  // Malshej Ghat Pass
-                SimWaypoint(19.3512, 73.7610, 735.0, 55.0)   // Malshej Plateau
-            )
-
-            // Randomly select Route A or Route B
-            val selectedRoute = if ((0..1).random() == 0) routeA else routeB
-
-            var waypointIdx = 0
-            var currentLat = selectedRoute[0].lat
-            var currentLon = selectedRoute[0].lon
-            var currentAlt = selectedRoute[0].alt
-            var currentSpeedKmh = selectedRoute[0].targetSpeedKmh
-
-            while (isActive) {
-                delay(2000)
-                val state = _trackingState.value
-                if (state.isTracking && !state.isPaused) {
-                    val targetWp = selectedRoute[waypointIdx]
-
-                    // Smooth speed adjustments toward target waypoint speed, strictly capped at 98.5 km/h (speed limit <= 100 km/h)
-                    val speedDiff = targetWp.targetSpeedKmh - currentSpeedKmh
-                    currentSpeedKmh += (speedDiff * 0.15) + (-2..2).random()
-                    currentSpeedKmh = currentSpeedKmh.coerceIn(30.0, 98.5)
-
-                    val speedMps = currentSpeedKmh / 3.6
-                    val distanceStepMeters = speedMps * 2.0 // 2 seconds step
-
-                    // Distance to target waypoint
-                    val distanceToTarget = Haversine.distanceInMeters(currentLat, currentLon, targetWp.lat, targetWp.lon)
-
-                    if (distanceToTarget <= distanceStepMeters) {
-                        // Reached waypoint smoothly, target next waypoint
-                        currentLat = targetWp.lat
-                        currentLon = targetWp.lon
-                        currentAlt = targetWp.alt
-                        waypointIdx = (waypointIdx + 1) % selectedRoute.size
-                    } else {
-                        // Step forward by EXACTLY distanceStepMeters along path
-                        val stepFraction = (distanceStepMeters / distanceToTarget).coerceIn(0.0, 1.0)
-                        currentLat += (targetWp.lat - currentLat) * stepFraction
-                        currentLon += (targetWp.lon - currentLon) * stepFraction
-                        currentAlt += (targetWp.alt - currentAlt) * stepFraction
-                    }
-
-                    val simulatedLoc = Location("simulator").apply {
-                        latitude = currentLat
-                        longitude = currentLon
-                        altitude = currentAlt
-                        speed = speedMps.toFloat()
-                        accuracy = (3..7).random().toFloat()
-                        time = System.currentTimeMillis()
-                    }
-                    processNewLocation(simulatedLoc)
-                }
-            }
-        }
     }
 
     // --- NOTIFICATION HELPERS ---
@@ -686,5 +613,75 @@ class RideTrackingService : Service() {
         simulationJob?.cancel()
         timerJob?.cancel()
         super.onDestroy()
+    }
+
+    // --- REALISTIC MOTORCYCLE SIMULATION FOR EMULATOR TESTING ---
+
+    private data class SimWaypoint(val lat: Double, val lon: Double, val alt: Double, val targetSpeedKmh: Double)
+
+    private fun startSimulation(rideId: String) {
+        simulationJob?.cancel()
+        simulationJob = serviceScope.launch {
+            val routeA = listOf(
+                SimWaypoint(18.9894, 73.1175, 30.0, 75.0),
+                SimWaypoint(18.9482, 73.1812, 45.0, 85.0),
+                SimWaypoint(18.9054, 73.2355, 75.0, 92.0),
+                SimWaypoint(18.8352, 73.2981, 95.0, 98.0),
+                SimWaypoint(18.7885, 73.3482, 110.0, 55.0),
+                SimWaypoint(18.7620, 73.3650, 380.0, 42.0),
+                SimWaypoint(18.7554, 73.3762, 580.0, 48.0),
+                SimWaypoint(18.7502, 73.4065, 625.0, 65.0)
+            )
+            val routeB = listOf(
+                SimWaypoint(18.5524, 73.8268, 560.0, 65.0),
+                SimWaypoint(18.7602, 73.8584, 605.0, 85.0),
+                SimWaypoint(18.9621, 73.9125, 620.0, 95.0),
+                SimWaypoint(19.1178, 73.9805, 650.0, 98.0),
+                SimWaypoint(19.2215, 74.1025, 640.0, 80.0),
+                SimWaypoint(19.2604, 73.9002, 620.0, 60.0),
+                SimWaypoint(19.3408, 73.7725, 710.0, 38.0),
+                SimWaypoint(19.3512, 73.7610, 735.0, 55.0)
+            )
+            val selectedRoute = if ((0..1).random() == 0) routeA else routeB
+            var waypointIdx = 0
+            var currentLat = selectedRoute[0].lat
+            var currentLon = selectedRoute[0].lon
+            var currentAlt = selectedRoute[0].alt
+            var currentSpeedKmh = selectedRoute[0].targetSpeedKmh
+
+            while (isActive) {
+                delay(2000)
+                val state = _trackingState.value
+                if (state.isTracking && !state.isPaused) {
+                    val targetWp = selectedRoute[waypointIdx]
+                    val speedDiff = targetWp.targetSpeedKmh - currentSpeedKmh
+                    currentSpeedKmh += (speedDiff * 0.15) + (-2..2).random()
+                    currentSpeedKmh = currentSpeedKmh.coerceIn(30.0, 98.5)
+                    val speedMps = currentSpeedKmh / 3.6
+                    val distanceStepMeters = speedMps * 2.0
+                    val distanceToTarget = Haversine.distanceInMeters(currentLat, currentLon, targetWp.lat, targetWp.lon)
+                    if (distanceToTarget <= distanceStepMeters) {
+                        currentLat = targetWp.lat
+                        currentLon = targetWp.lon
+                        currentAlt = targetWp.alt
+                        waypointIdx = (waypointIdx + 1) % selectedRoute.size
+                    } else {
+                        val stepFraction = (distanceStepMeters / distanceToTarget).coerceIn(0.0, 1.0)
+                        currentLat += (targetWp.lat - currentLat) * stepFraction
+                        currentLon += (targetWp.lon - currentLon) * stepFraction
+                        currentAlt += (targetWp.alt - currentAlt) * stepFraction
+                    }
+                    val simulatedLoc = Location("simulator").apply {
+                        latitude = currentLat
+                        longitude = currentLon
+                        altitude = currentAlt
+                        speed = speedMps.toFloat()
+                        accuracy = (3..7).random().toFloat()
+                        time = System.currentTimeMillis()
+                    }
+                    processNewLocation(simulatedLoc)
+                }
+            }
+        }
     }
 }

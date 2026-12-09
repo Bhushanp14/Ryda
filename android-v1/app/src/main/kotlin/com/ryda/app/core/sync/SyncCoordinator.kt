@@ -96,6 +96,12 @@ class SyncCoordinator private constructor(private val context: Context) {
         return true
     }
 
+    fun cancelSync() {
+        syncJob?.cancel()
+        syncJob = null
+        _syncState.value = SyncState.IDLE
+    }
+
     /**
      * Triggers background sync on Dispatchers.IO if all gating conditions pass.
      */
@@ -114,9 +120,13 @@ class SyncCoordinator private constructor(private val context: Context) {
         try {
             val api = RetrofitBuilder.getService(tokenDs)
             val currentUsername = tokenDs.usernameFlow.first() ?: ""
+            if (currentUsername.isBlank()) {
+                _syncState.value = SyncState.SKIPPED_NOT_LOGGED_IN
+                return
+            }
             val unsyncedRides = db.getAllCompletedRides(currentUsername).filter {
                 (it.syncStatus == SyncStatus.LOCAL_ONLY || it.syncStatus == SyncStatus.SYNC_PENDING) &&
-                (it.riderId.isNullOrBlank() || it.riderId == currentUsername)
+                it.riderId == currentUsername
             }
 
             if (unsyncedRides.isEmpty()) {

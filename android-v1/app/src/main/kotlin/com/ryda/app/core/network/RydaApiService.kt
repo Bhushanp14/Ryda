@@ -47,10 +47,12 @@ data class LoginRequest(val username: String, val password: String)
 
 @Serializable
 data class TokenResponse(
-    val token: String,
+    val token: String? = null,
     @SerialName("user_id") val userId: Int = 0,
     val username: String? = null,
-    val email: String? = null
+    val email: String? = null,
+    @SerialName("email_verified") val emailVerified: Boolean = false,
+    val message: String? = null
 )
 
 @Serializable
@@ -192,7 +194,8 @@ data class ProfileResponse(
     @SerialName("is_profile_public") val isProfilePublic: Boolean = false,
     @SerialName("total_rides") val totalRides: Int = 0,
     @SerialName("total_distance_km") val totalDistanceKm: Double = 0.0,
-    @SerialName("total_time_hours") val totalTimeHours: Double = 0.0
+    @SerialName("total_time_hours") val totalTimeHours: Double = 0.0,
+    @SerialName("onboarding_completed") val onboardingCompleted: Boolean = false
 )
 
 @Serializable
@@ -258,6 +261,24 @@ data class BetaFeedbackResponse(
     @SerialName("created_at") val createdAt: String = ""
 )
 
+@Serializable
+data class OnboardingRequest(
+    @SerialName("display_name") val displayName: String,
+    val bio: String = "",
+    val city: String = "",
+    @SerialName("age_eligibility_confirmed") val ageEligibilityConfirmed: Boolean,
+    @SerialName("terms_accepted_version") val termsAcceptedVersion: String = "1.0",
+    @SerialName("privacy_acknowledged_version") val privacyAcknowledgedVersion: String = "1.0",
+    @SerialName("marketing_consent_opt_in") val marketingConsentOptIn: Boolean = false
+)
+
+@Serializable
+data class OnboardingResponse(
+    val message: String = "",
+    @SerialName("onboarding_completed") val onboardingCompleted: Boolean = false,
+    val profile: ProfileResponse? = null
+)
+
 // ── Retrofit interface ────────────────────────────────────────────────────────
 
 interface RydaApiService {
@@ -272,6 +293,12 @@ interface RydaApiService {
     @POST("auth/google/")
     suspend fun googleAuth(@Body body: GoogleAuthRequest): Response<TokenResponse>
 
+    @GET("profile/onboarding/")
+    suspend fun getOnboardingStatus(): Response<OnboardingResponse>
+
+    @POST("profile/onboarding/")
+    suspend fun submitOnboarding(@Body body: OnboardingRequest): Response<OnboardingResponse>
+
     @POST("support/")
     suspend fun submitBetaFeedback(@Body body: BetaFeedbackRequest): Response<BetaFeedbackResponse>
 
@@ -280,6 +307,24 @@ interface RydaApiService {
 
     @DELETE("auth/delete-account/")
     suspend fun deleteAccount(): Response<Unit>
+
+    @POST("auth/password-reset/request/")
+    suspend fun requestPasswordReset(@Body body: Map<String, String>): Response<Map<String, String>>
+
+    @POST("auth/password-reset/confirm/")
+    suspend fun confirmPasswordReset(@Body body: Map<String, String>): Response<Map<String, String>>
+
+    @POST("auth/verify-email/")
+    suspend fun verifyEmail(@Body body: Map<String, String>): Response<Map<String, String>>
+
+    @POST("auth/resend-verification/")
+    suspend fun resendVerificationEmail(@Body body: Map<String, String>): Response<Map<String, String>>
+
+    @GET("auth/verification-status/")
+    suspend fun getVerificationStatus(
+        @retrofit2.http.Query("email") email: String = "",
+        @retrofit2.http.Query("username") username: String = ""
+    ): Response<Map<String, Boolean>>
 
     // Profile
     @GET("profile/me/")

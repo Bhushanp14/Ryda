@@ -147,111 +147,119 @@ fun CommunityScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Offline State vs Live Content
-        if (!isOnline) {
-            OfflineStateView(
-                title = "You're Currently Offline",
-                description = "Connect to the internet to view live community rides, rallies, and discussions.",
-                onRetry = {
-                    networkMonitor.forceCheckStatus()
-                    refreshData()
-                }
-            )
-        } else if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MotoOrange)
-            }
-        } else if (selectedTab == "rallies") {
-            if (rallies.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No upcoming rallies or expeditions", color = TextSecondary, fontSize = 14.sp)
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-                ) {
-                    item {
-                        Text(
-                            text = "UPCOMING RALLIES & GROUP EXPEDITIONS",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (!isOnline) {
+                OfflineStateView(
+                    title = "You're Currently Offline",
+                    description = "Connect to the internet to view live community rides, rallies, and discussions.",
+                    onRetry = {
+                        networkMonitor.forceCheckStatus()
+                        refreshData()
                     }
-                    items(rallies, key = { it.id }) { rally ->
-                        RallyEventCard(
-                            event = rally,
-                            onRsvpClick = { desiredStatus ->
-                                coroutineScope.launch {
-                                    val res = repository.setEventRsvp(rally.id, desiredStatus)
-                                    if (res != null) {
-                                        rallies = rallies.map {
-                                            if (it.id == rally.id) it.copy(
-                                                myRsvp = res.myRsvp,
-                                                confirmedCount = res.confirmedCount,
-                                                interestedCount = res.interestedCount
-                                            ) else it
+                )
+            } else if (isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MotoOrange)
+                }
+            } else if (selectedTab == "rallies") {
+                if (rallies.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No upcoming rallies or expeditions", color = TextSecondary, fontSize = 14.sp)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        item {
+                            Text(
+                                text = "UPCOMING RALLIES & GROUP EXPEDITIONS",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        items(rallies, key = { it.id }) { rally ->
+                            RallyEventCard(
+                                event = rally,
+                                onRsvpClick = { desiredStatus ->
+                                    coroutineScope.launch {
+                                        val res = repository.setEventRsvp(rally.id, desiredStatus)
+                                        if (res != null) {
+                                            rallies = rallies.map {
+                                                if (it.id == rally.id) it.copy(
+                                                    myRsvp = res.myRsvp,
+                                                    confirmedCount = res.confirmedCount,
+                                                    interestedCount = res.interestedCount
+                                                ) else it
+                                            }
                                         }
                                     }
                                 }
+                            )
+                        }
+                    }
+                }
+            } else if (posts.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(imageVector = Icons.Default.TwoWheeler, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = "No community posts yet", color = TextSecondary, fontSize = 14.sp)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 80.dp)
+                ) {
+                    items(posts, key = { it.id }) { post ->
+                        CommunityPostCard(
+                            post = post,
+                            onLikeClick = {
+                                coroutineScope.launch {
+                                    val res = repository.togglePostLike(post.id)
+                                    if (res != null) {
+                                        posts = posts.map {
+                                            if (it.id == post.id) it.copy(isLiked = res.isLiked, likesCount = res.likesCount) else it
+                                        }
+                                    }
+                                }
+                            },
+                            onFollowClick = {
+                                coroutineScope.launch {
+                                    val res = repository.toggleRiderFollow(post.authorId)
+                                    if (res != null) {
+                                        posts = posts.map {
+                                            if (it.authorId == post.authorId) it.copy(isFollowingAuthor = res.isFollowing) else it
+                                        }
+                                    }
+                                }
+                            },
+                            onCommentsClick = {
+                                selectedPostForComments = post
+                                coroutineScope.launch {
+                                    commentsList = repository.getPostComments(post.id)
+                                }
+                            },
+                            onShareClick = {
+                                val shareIntent = Intent().apply {
+                                    action = Intent.ACTION_SEND
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
                             }
                         )
                     }
-                }
-            }
-        } else if (posts.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(imageVector = Icons.Default.TwoWheeler, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "No community posts yet", color = TextSecondary, fontSize = 14.sp)
-                }
-            }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 80.dp)
-            ) {
-                items(posts, key = { it.id }) { post ->
-                    CommunityPostCard(
-                        post = post,
-                        onLikeClick = {
-                            coroutineScope.launch {
-                                val res = repository.togglePostLike(post.id)
-                                if (res != null) {
-                                    posts = posts.map {
-                                        if (it.id == post.id) it.copy(isLiked = res.isLiked, likesCount = res.likesCount) else it
-                                    }
-                                }
-                            }
-                        },
-                        onFollowClick = {
-                            coroutineScope.launch {
-                                val res = repository.toggleRiderFollow(post.authorId)
-                                if (res != null) {
-                                    posts = posts.map {
-                                        if (it.authorId == post.authorId) it.copy(isFollowingAuthor = res.isFollowing) else it
-                                    }
-                                }
-                            }
-                        },
-                        onCommentsClick = {
-                            selectedPostForComments = post
-                            coroutineScope.launch {
-                                commentsList = repository.getPostComments(post.id)
-                            }
-                        },
-                        onShareClick = {
-                            val shareIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
-                        }
-                    )
                 }
             }
         }
@@ -364,8 +372,8 @@ fun CommunityScreen(
 @Composable
 fun CommunityPostCard(
     post: CommunityPost,
-    onLikeClick: () -> Unit,
     onFollowClick: () -> Unit,
+    onLikeClick: () -> Unit,
     onCommentsClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
@@ -375,7 +383,10 @@ fun CommunityPostCard(
         colors = CardDefaults.cardColors(containerColor = CarbonDark),
         border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             // Rider Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -439,8 +450,6 @@ fun CommunityPostCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
             // Caption
             if (post.caption.isNotEmpty()) {
                 Text(
@@ -449,7 +458,6 @@ fun CommunityPostCard(
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // Verified Ride Telemetry Block
@@ -462,7 +470,7 @@ fun CommunityPostCard(
                         .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 ) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -489,8 +497,6 @@ fun CommunityPostCard(
                                 fontSize = 11.sp
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -534,7 +540,6 @@ fun CommunityPostCard(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // Attached Image
@@ -546,14 +551,11 @@ fun CommunityPostCard(
                         .height(200.dp)
                         .clip(RoundedCornerShape(12.dp))
                 )
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // Bottom Social Actions (Like, Comments, Share)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

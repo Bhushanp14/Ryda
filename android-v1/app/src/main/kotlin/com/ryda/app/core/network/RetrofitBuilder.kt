@@ -1,5 +1,6 @@
 package com.ryda.app.core.network
 
+import com.ryda.app.BuildConfig
 import com.ryda.app.core.auth.TokenDataStore
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,13 +12,80 @@ import java.util.concurrent.TimeUnit
 
 object RetrofitBuilder {
 
-    // 10.0.2.2 = Standard Android Emulator loopback
-    // 127.0.0.1 = Physical Device forwarded via ADB reverse (adb reverse tcp:8000 tcp:8000)
     private const val BASE_URL_EMULATOR = "http://10.0.2.2:8000/api/v1/"
     private const val BASE_URL_DEVICE   = "http://127.0.0.1:8000/api/v1/"
 
-    // Auto-detect: emulator uses 10.0.2.2 as its gateway; physical devices use 127.0.0.1 via ADB reverse
+    fun validateProductionUrl(urlStr: String): String {
+        val trimmed = urlStr.trim()
+        if (trimmed.isBlank()) {
+            throw IllegalStateException("Production API base URL is blank.")
+        }
+        val uri = try {
+            java.net.URI(trimmed)
+        } catch (e: Exception) {
+            throw IllegalStateException("Malformed Production URL '$trimmed': ${e.message}", e)
+        }
+
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase()
+        val port = uri.port
+        val userInfo = uri.userInfo
+        val path = uri.path ?: ""
+
+        if (scheme != "https") {
+            throw IllegalStateException("Production URL must use HTTPS scheme, got '$scheme'")
+        }
+        if (host != "api.ryda.bhushanparab.com") {
+            throw IllegalStateException("Invalid Production hostname '$host'. Expected exactly 'api.ryda.bhushanparab.com'")
+        }
+        if (port != -1 && port != 443) {
+            throw IllegalStateException("Invalid Production port '$port'. Expected standard HTTPS port 443.")
+        }
+        if (!userInfo.isNullOrBlank()) {
+            throw IllegalStateException("Production URL cannot contain user information.")
+        }
+        if (!path.startsWith("/api/v1")) {
+            throw IllegalStateException("Production URL path must start with '/api/v1/'. Got '$path'")
+        }
+        return trimmed
+    }
+
+    fun validateProductionWebSocketOrigin(originStr: String): String {
+        val trimmed = originStr.trim()
+        if (trimmed.isBlank()) {
+            throw IllegalStateException("Production WebSocket origin is blank.")
+        }
+        val uri = try {
+            java.net.URI(trimmed)
+        } catch (e: Exception) {
+            throw IllegalStateException("Malformed Production WebSocket origin '$trimmed': ${e.message}", e)
+        }
+
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase()
+        val port = uri.port
+
+        if (scheme != "https" && scheme != "wss") {
+            throw IllegalStateException("Production WebSocket origin must use HTTPS/WSS scheme, got '$scheme'")
+        }
+        if (host != "api.ryda.bhushanparab.com") {
+            throw IllegalStateException("Invalid Production WebSocket hostname '$host'. Expected exactly 'api.ryda.bhushanparab.com'")
+        }
+        if (port != -1 && port != 443) {
+            throw IllegalStateException("Invalid Production WebSocket port '$port'. Expected standard HTTPS/WSS port 443.")
+        }
+        return "wss://api.ryda.bhushanparab.com"
+    }
+
+    /**
+     * Obtains the API base URL depending on the build environment:
+     * - Production (Release builds): Fail-closed. Validates BuildConfig.PROD_BASE_URL.
+     * - Development (Debug builds): Auto-detects emulator (10.0.2.2) vs physical device via ADB reverse (127.0.0.1).
+     */
     private val BASE_URL: String get() {
+        if (BuildConfig.IS_PRODUCTION) {
+            return validateProductionUrl(BuildConfig.PROD_BASE_URL)
+        }
         return try {
             val isEmulator = android.os.Build.FINGERPRINT.startsWith("generic")
                 || android.os.Build.FINGERPRINT.startsWith("unknown")
@@ -43,6 +111,10 @@ object RetrofitBuilder {
 
     fun getServerOrigin(): String {
         val url = BASE_URL
+        if (BuildConfig.IS_PRODUCTION) {
+            validateProductionUrl(url)
+            return "https://api.ryda.bhushanparab.com"
+        }
         return try {
             val uri = java.net.URI(url)
             val scheme = uri.scheme ?: "http"
@@ -76,7 +148,7 @@ object RetrofitBuilder {
 
     private fun build(tokenDataStore: TokenDataStore): RydaApiService {
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (BuildConfig.IS_PRODUCTION) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.BODY
         }
         val client = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

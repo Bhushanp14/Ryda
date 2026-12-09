@@ -76,6 +76,18 @@ class TokenDataStore(private val context: Context) {
         context.dataStore.edit { it[KEY_NAV_SOUND_MODE] = mode.name }
     }
 
+    fun homeTourCompletedFlow(accountKey: String): Flow<Boolean> {
+        val cleanKey = accountKey.trim().lowercase().ifBlank { "anonymous" }
+        val key = booleanPreferencesKey("home_tour_completed_$cleanKey")
+        return context.dataStore.data.map { it[key] ?: false }
+    }
+
+    suspend fun setHomeTourCompleted(accountKey: String, value: Boolean = true) {
+        val cleanKey = accountKey.trim().lowercase().ifBlank { "anonymous" }
+        val key = booleanPreferencesKey("home_tour_completed_$cleanKey")
+        context.dataStore.edit { it[key] = value }
+    }
+
     suspend fun getToken(): String? = tokenFlow.first()
     suspend fun isLoggedIn(): Boolean = getToken() != null
     suspend fun hasSeenPermissionExplainer(): Boolean = permissionsExplainedFlow.first()

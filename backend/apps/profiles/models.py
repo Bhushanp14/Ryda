@@ -8,6 +8,7 @@ class RiderProfile(models.Model):
     city = models.CharField(max_length=100, blank=True, default='')
     avatar_url = models.CharField(max_length=255, blank=True, default='')
     is_profile_public = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=False)
 
     # V1.2 Age Eligibility & Consent Management
     age_eligibility_confirmed = models.BooleanField(default=False)

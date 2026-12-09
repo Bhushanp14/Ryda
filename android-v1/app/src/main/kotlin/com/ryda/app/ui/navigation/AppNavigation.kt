@@ -60,6 +60,8 @@ private enum class AppDest {
     LOGIN,
     REGISTER,
     PERMISSION_EXPLAINER,
+    ONBOARDING,
+    ONBOARDING_ERROR,
     MAIN
 }
 
@@ -80,9 +82,16 @@ fun AppNavigation() {
 
     // ── Destination state ─────────────────────────────────────────────────────
     var dest by remember { mutableStateOf(if (isColdStartDone) AppDest.MAIN else AppDest.LOADING) }
+    var onboardingCheckTrigger by remember { mutableStateOf(0) }
+    var onboardingErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val handleAuthSuccess: () -> Unit = {
+        dest = AppDest.LOADING
+        onboardingCheckTrigger++
+    }
 
     // Once DataStore values are available, pick the right starting screen
-    LaunchedEffect(tokenFlow.value, permExplainedFlow.value) {
+    LaunchedEffect(tokenFlow.value, permExplainedFlow.value, onboardingCheckTrigger) {
         val permExplained = permExplainedFlow.value ?: return@LaunchedEffect // still loading
         val token = tokenFlow.value  // null = not logged in
 
@@ -91,8 +100,21 @@ fun AppNavigation() {
             !permExplained -> AppDest.PERMISSION_EXPLAINER
             // No token → go to login
             token == null -> AppDest.LOGIN
-            // All good → main app
-            else -> AppDest.MAIN
+            // Check onboarding status
+            else -> {
+                when (val status = repository.getOnboardingStatusResult()) {
+                    is com.ryda.app.data.repository.OnboardingStatusResult.Completed -> {
+                        AppDest.MAIN
+                    }
+                    is com.ryda.app.data.repository.OnboardingStatusResult.Incomplete -> {
+                        AppDest.ONBOARDING
+                    }
+                    is com.ryda.app.data.repository.OnboardingStatusResult.Error -> {
+                        onboardingErrorMessage = status.message
+                        AppDest.ONBOARDING_ERROR
+                    }
+                }
+            }
         }
 
         if (!isColdStartDone) {
@@ -124,6 +146,23 @@ fun AppNavigation() {
     var showAchievements by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var showBetaFeedback by remember { mutableStateOf(false) }
+    var showHelpCentre by remember { mutableStateOf(false) }
+    var showAdvancedSettings by remember { mutableStateOf(false) }
+
+    val username by tokenDataStore.usernameFlow.collectAsState(initial = "")
+    val currentAccountId = remember(profile.username, username) { profile.username.ifBlank { username ?: "" } }
+    val tourCompletedFlow = remember(currentAccountId) { tokenDataStore.homeTourCompletedFlow(currentAccountId) }
+    val tourCompleted by tourCompletedFlow.collectAsState(initial = true)
+    var showHomeTour by remember { mutableStateOf(false) }
+    var isManualReplay by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentAccountId, tourCompleted) {
+        if (currentAccountId.isNotBlank() && !tourCompleted) {
+            showHomeTour = true
+        } else {
+            showHomeTour = false
+        }
+    }
 
     // Crash recovery state
     var incompleteRide by remember { mutableStateOf<Ride?>(null) }
@@ -190,28 +229,16 @@ fun AppNavigation() {
             RideTrackingService.startRide(
                 context = context,
                 motorcycleId = primaryBike?.id,
-                title = "${primaryBike?.displayName ?: "Motorcycle"} Ride",
-                isSimulation = false
+                title = "${primaryBike?.displayName ?: "Motorcycle"} Ride"
             )
             isHudOpen = true
         }
     }
 
-    fun startRideWithCheck(isSimulation: Boolean, motorcycleId: String? = null) {
+    fun startRideWithCheck(motorcycleId: String? = null) {
         val targetBikeId = motorcycleId ?: primaryBike?.id
         val targetBike = motorcycles.firstOrNull { it.id == targetBikeId } ?: primaryBike
         val title = "${targetBike?.displayName ?: "Motorcycle"} Ride"
-
-        if (isSimulation) {
-            RideTrackingService.startRide(
-                context = context,
-                motorcycleId = targetBikeId,
-                title = "$title (Simulated)",
-                isSimulation = true
-            )
-            isHudOpen = true
-            return
-        }
 
         // Pre-flight check 1: Free storage (PRD §15)
         try {
@@ -243,8 +270,7 @@ fun AppNavigation() {
             RideTrackingService.startRide(
                 context = context,
                 motorcycleId = targetBikeId,
-                title = title,
-                isSimulation = false
+                title = title
             )
             isHudOpen = true
         } else {
@@ -269,15 +295,72 @@ fun AppNavigation() {
             PermissionExplainerScreen(
                 tokenDataStore = tokenDataStore,
                 onPermissionsHandled = {
-                    dest = if (tokenFlow.value != null) AppDest.MAIN else AppDest.LOGIN
+                    handleAuthSuccess()
                 }
             )
+        }
+
+        AppDest.ONBOARDING -> {
+            com.ryda.app.ui.screens.onboarding.OnboardingScreen(
+                repository = repository,
+                onOnboardingCompleted = {
+                    scope.launch {
+                        tokenDataStore.setOnboardingDone(true)
+                        repository.restoreAccountDataFromCloud()
+                        currentTab = NavTab.HOME
+                        dest = AppDest.MAIN
+                    }
+                }
+            )
+        }
+        AppDest.ONBOARDING_ERROR -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "Unable to verify account status",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = onboardingErrorMessage ?: "Please check your connection and try again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            dest = AppDest.LOADING
+                            onboardingCheckTrigger++
+                        }
+                    ) {
+                        Text("Retry")
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                authRepository.logout()
+                                dest = AppDest.LOGIN
+                            }
+                        }
+                    ) {
+                        Text("Sign Out", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
 
         AppDest.LOGIN -> {
             LoginScreen(
                 authRepository = authRepository,
-                onLoginSuccess = { dest = AppDest.MAIN },
+                onLoginSuccess = { handleAuthSuccess() },
                 onNavigateToRegister = { dest = AppDest.REGISTER },
                 onSkipOffline = { dest = AppDest.MAIN }
             )
@@ -286,7 +369,7 @@ fun AppNavigation() {
         AppDest.REGISTER -> {
             RegisterScreen(
                 authRepository = authRepository,
-                onRegisterSuccess = { dest = AppDest.MAIN },
+                onRegisterSuccess = { handleAuthSuccess() },
                 onNavigateBack = { dest = AppDest.LOGIN }
             )
         }
@@ -296,12 +379,14 @@ fun AppNavigation() {
             BackHandler(
                 enabled = showShareStudio || showRideHistory || showSettings || showGarage ||
                     showAchievements || showTags || selectedRideId != null || selectedClub != null ||
-                    isHudOpen || showAddPhotosForRideId != null || showNotificationDrawer || selectedGarageBikeId != null || showBetaFeedback
+                    isHudOpen || showAddPhotosForRideId != null || showNotificationDrawer || selectedGarageBikeId != null || showBetaFeedback || showHelpCentre || showAdvancedSettings
             ) {
                 when {
                     showNotificationDrawer -> showNotificationDrawer = false
                     selectedGarageBikeId != null -> selectedGarageBikeId = null
+                    showHelpCentre -> showHelpCentre = false
                     showBetaFeedback -> showBetaFeedback = false
+                    showAdvancedSettings -> showAdvancedSettings = false
                     showShareStudio -> showShareStudio = false
                     showAddPhotosForRideId != null -> {
                         // Skip photo for ride, go to ride detail
@@ -361,7 +446,7 @@ fun AppNavigation() {
                                 trackingState = trackingState,
                                 primaryMotorcycle = primaryBike,
                                 motorcycles = motorcycles,
-                                onStartTracking = { isSimulation, bikeId -> startRideWithCheck(isSimulation, bikeId) },
+                                onStartTracking = { bikeId -> startRideWithCheck(bikeId) },
                                 onPauseTracking = { RideTrackingService.pauseRide(context) },
                                 onResumeTracking = { RideTrackingService.resumeRide(context) },
                                 onFinishTracking = {
@@ -389,8 +474,16 @@ fun AppNavigation() {
                                     ?: repository.getRideById(showAddPhotosForRideId ?: "")
                             }
                             if (finishedRide != null) {
-                                val ridePoints = remember(finishedRide.id) {
-                                    repository.getPointsForRide(finishedRide.id)
+                                var ridePoints by remember(finishedRide.id) {
+                                    mutableStateOf(repository.getPointsForRide(finishedRide.id))
+                                }
+                                LaunchedEffect(finishedRide.id) {
+                                    if (ridePoints.isEmpty()) {
+                                        val loaded = repository.ensureGpsPointsLoaded(finishedRide.id)
+                                        if (loaded.isNotEmpty()) {
+                                            ridePoints = loaded
+                                        }
+                                    }
                                 }
                                 val bike = motorcycles.firstOrNull { it.id == finishedRide.motorcycleId } ?: primaryBike
                                 CompletedRideSummaryScreen(
@@ -433,6 +526,41 @@ fun AppNavigation() {
                             }
                         }
 
+                        showHelpCentre -> {
+                            com.ryda.app.ui.screens.help.HelpCentreScreen(
+                                onReplayHomeTour = {
+                                    isManualReplay = true
+                                    showHelpCentre = false
+                                },
+                                onBackClick = { showHelpCentre = false }
+                            )
+                        }
+
+                        showAdvancedSettings -> {
+                            com.ryda.app.ui.screens.AdvancedSettingsScreen(
+                                profile = profile,
+                                onUpdateProfile = { updated -> repository.updateProfile(updated) },
+                                onDeleteAccount = {
+                                    scope.launch {
+                                        authRepository.deleteAccount()
+                                        repository.clearAllUserData()
+                                        showAdvancedSettings = false
+                                        showSettings = false
+                                        dest = AppDest.LOGIN
+                                    }
+                                },
+                                onOpenHelpCentre = { showHelpCentre = true },
+                                onBackClick = { showAdvancedSettings = false }
+                            )
+                        }
+
+                        showBetaFeedback -> {
+                            BetaFeedbackScreen(
+                                repository = repository,
+                                onBackClick = { showBetaFeedback = false }
+                            )
+                        }
+
                         showSettings -> {
                             SettingsScreen(
                                 profile = profile,
@@ -452,6 +580,8 @@ fun AppNavigation() {
                                         dest = AppDest.LOGIN
                                     }
                                 },
+                                onOpenHelpCentre = { showHelpCentre = true },
+                                onOpenAdvancedSettings = { showAdvancedSettings = true },
                                 onBackClick = { showSettings = false }
                             )
                         }
@@ -510,20 +640,22 @@ fun AppNavigation() {
                             )
                         }
 
-                        showBetaFeedback -> {
-                            BetaFeedbackScreen(
-                                repository = repository,
-                                onBackClick = { showBetaFeedback = false }
-                            )
-                        }
-
                         selectedRideId != null -> {
                             val ride = remember(selectedRideId, rides) {
                                 rides.firstOrNull { it.id == selectedRideId }
                                     ?: repository.getRideById(selectedRideId ?: "")
                             }
-                            val points = remember(selectedRideId, showShareStudio) {
-                                selectedRideId?.let { repository.getPointsForRide(it) } ?: emptyList()
+                            var points by remember(selectedRideId) {
+                                mutableStateOf(selectedRideId?.let { repository.getPointsForRide(it) } ?: emptyList())
+                            }
+                            LaunchedEffect(selectedRideId) {
+                                val currentId = selectedRideId
+                                if (currentId != null && points.isEmpty()) {
+                                    val loaded = repository.ensureGpsPointsLoaded(currentId)
+                                    if (loaded.isNotEmpty()) {
+                                        points = loaded
+                                    }
+                                }
                             }
                             val bike = remember(ride, motorcycles) {
                                 ride?.motorcycleId?.let { id -> motorcycles.firstOrNull { it.id == id } }
@@ -575,7 +707,18 @@ fun AppNavigation() {
                                     incompleteRide = incompleteRide,
                                     showBatteryOptimizationPrompt = showBatteryOptimizationPrompt,
                                     unreadNotificationCount = unreadNotificationCount,
+                                    showSpotlightWalkthrough = showHomeTour || isManualReplay,
+                                    onFinishWalkthrough = {
+                                        scope.launch {
+                                            if (currentAccountId.isNotBlank()) {
+                                                tokenDataStore.setHomeTourCompleted(currentAccountId)
+                                            }
+                                            showHomeTour = false
+                                            isManualReplay = false
+                                        }
+                                    },
                                     onNotificationClick = { showNotificationDrawer = true },
+                                    onHelpClick = { showHelpCentre = true },
                                     onStartRideClick = { isHudOpen = true },
                                     onRideClick = { rideId -> selectedRideId = rideId },
                                     onGarageClick = { showGarage = true },

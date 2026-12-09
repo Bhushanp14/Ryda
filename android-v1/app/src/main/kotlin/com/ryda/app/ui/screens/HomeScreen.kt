@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -35,10 +36,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.painterResource
+import com.ryda.app.R
 import com.ryda.app.core.models.Motorcycle
 import com.ryda.app.core.models.Ride
 import com.ryda.app.core.models.RiderProfile
@@ -87,70 +96,102 @@ fun HomeScreen(
     onRequestBatteryOptimization: () -> Unit = {},
     unreadNotificationCount: Int = 0,
     onNotificationClick: () -> Unit = {},
-    onViewAllRidesClick: () -> Unit = {}
+    onHelpClick: () -> Unit = {},
+    onViewAllRidesClick: () -> Unit = {},
+    showSpotlightWalkthrough: Boolean = false,
+    onFinishWalkthrough: () -> Unit = {}
 ) {
-    LazyColumn(
+    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var headerIconsBounds by remember { mutableStateOf(Rect.Zero) }
+    var garageBounds by remember { mutableStateOf(Rect.Zero) }
+    var startRideBounds by remember { mutableStateOf(Rect.Zero) }
+    var odometerBounds by remember { mutableStateOf(Rect.Zero) }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AsphaltBlack)
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .onGloballyPositioned { rootCoordinates = it }
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AsphaltBlack)
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         item {
             Spacer(modifier = Modifier.height(12.dp))
-            // Rider Header with Brand Square Logo
+            // Rider Header with App Icon and Greeting
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Stitch Brand Orange "R" Square Logo
+                    // App Brand Icon (raster PNG inside RYDA brand rounded box)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MotoOrange),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "R",
-                            color = AsphaltBlack,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = com.ryda.app.ui.theme.HeadlineFontFamily
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                            contentDescription = "RYDA App Icon",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.85f)
                         )
                     }
 
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "RYDA",
-                                color = TextPrimary,
-                                style = com.ryda.app.ui.theme.Typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(SurfaceCard)
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Text("PRO", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MotoOrange)
-                            }
-                        }
+                    Column(modifier = Modifier.widthIn(max = 140.dp)) {
                         Text(
-                            text = "Namaste, ${profile.displayName} • ${if (profile.city.isNotBlank()) profile.city else "India"}",
+                            text = "Hi, ${profile.displayName.ifBlank { "Rider" }}",
+                            color = TextPrimary,
+                            style = com.ryda.app.ui.theme.Typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (profile.city.isNotBlank()) profile.city else "India",
                             style = com.ryda.app.ui.theme.Typography.bodySmall,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        rootCoordinates?.let { root ->
+                            headerIconsBounds = root.localBoundingBoxOf(coords)
+                        }
+                    }
                 ) {
+                    // Help & FAQ "?" Button
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceCard)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .clickable { onHelpClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "?",
+                            color = MotoOrange,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
                     // Notification Bell Button with Unread Badge
                     Box(
                         modifier = Modifier
@@ -185,6 +226,11 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(20.dp))
                             .background(SurfaceCard)
                             .border(1.dp, BorderSubtle, RoundedCornerShape(20.dp))
+                            .onGloballyPositioned { coords ->
+                                rootCoordinates?.let { root ->
+                                    garageBounds = root.localBoundingBoxOf(coords)
+                                }
+                            }
                             .clickable { onGarageClick() }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -279,7 +325,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.widthIn(max = 140.dp)) {
                             Text("⚡ OEM Battery Optimization Guide", color = ElectricCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text("Tap to see setup steps for ${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} to prevent GPS drops.", color = TextSecondary, fontSize = 11.sp)
@@ -351,7 +397,13 @@ fun HomeScreen(
         // Main START RIDE Hero Card
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        rootCoordinates?.let { root ->
+                            startRideBounds = root.localBoundingBoxOf(coords)
+                        }
+                    },
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = CarbonDark),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
@@ -488,7 +540,16 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // 2x2 Grid
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        rootCoordinates?.let { root ->
+                            odometerBounds = root.localBoundingBoxOf(coords)
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Total Distance
                     Box(
@@ -652,6 +713,17 @@ fun HomeScreen(
         item {
             Spacer(modifier = Modifier.height(30.dp))
         }
+    }
+
+    if (showSpotlightWalkthrough) {
+        com.ryda.app.ui.components.HomeScreenSpotlightWalkthrough(
+            startRideBounds = startRideBounds,
+            odometerBounds = odometerBounds,
+            garageBounds = garageBounds,
+            headerIconsBounds = headerIconsBounds,
+            onFinishWalkthrough = onFinishWalkthrough
+        )
+    }
     }
 }
 

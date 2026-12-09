@@ -75,7 +75,6 @@ fun ClubRideSessionScreen(
                         context = context,
                         motorcycleId = primaryBikeId,
                         title = loaded.title,
-                        isSimulation = false,
                         rideIdOverride = loaded.myIndividualRideId,
                         clubRideSessionId = loaded.id
                     )

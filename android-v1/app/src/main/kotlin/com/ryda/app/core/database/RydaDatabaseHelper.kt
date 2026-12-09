@@ -26,7 +26,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "ryda_offline.db"
-        private const val DATABASE_VERSION = 9
+        private const val DATABASE_VERSION = 10
 
         @Volatile
         private var INSTANCE: RydaDatabaseHelper? = null
@@ -40,6 +40,39 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     override fun onCreate(db: SQLiteDatabase) {
         createTablesAndSeedData(db)
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        ensureColumnExists(db, "rides", "rider_id", "TEXT DEFAULT ''")
+        ensureColumnExists(db, "sync_outbox", "rider_id", "TEXT DEFAULT ''")
+        ensureColumnExists(db, "motorcycles", "rider_id", "TEXT DEFAULT ''")
+    }
+
+    private fun ensureColumnExists(db: SQLiteDatabase, tableName: String, columnName: String, columnDef: String) {
+        var columnExists = false
+        try {
+            db.rawQuery("PRAGMA table_info($tableName)", null).use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx != -1 && cursor.getString(nameIdx).equals(columnName, ignoreCase = true)) {
+                        columnExists = true
+                        break
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("RydaDB", "Error inspecting table $tableName info: ${e.message}")
+        }
+
+        if (!columnExists) {
+            try {
+                db.execSQL("ALTER TABLE $tableName ADD COLUMN $columnName $columnDef;")
+                android.util.Log.i("RydaDB", "Successfully added missing column $columnName to table $tableName")
+            } catch (e: Exception) {
+                android.util.Log.e("RydaDB", "Failed to add column $columnName to table $tableName: ${e.message}")
+            }
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -127,6 +160,11 @@ class RydaDatabaseHelper private constructor(context: Context) :
                 db.execSQL("ALTER TABLE sync_outbox ADD COLUMN rider_id TEXT DEFAULT '';")
             } catch (_: Exception) {}
         }
+        if (oldVersion < 10) {
+            try {
+                db.execSQL("ALTER TABLE motorcycles ADD COLUMN rider_id TEXT DEFAULT '';")
+            } catch (_: Exception) {}
+        }
     }
 
     private fun createTablesAndSeedData(db: SQLiteDatabase) {
@@ -151,7 +189,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
                     media_sync_status TEXT DEFAULT 'PENDING',
                     is_private INTEGER DEFAULT 1,
                     photo_uri TEXT,
-                    club_ride_session_id TEXT
+                    club_ride_session_id TEXT,
+                    rider_id TEXT DEFAULT ''
                 )
                 """.trimIndent()
             )
@@ -188,7 +227,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
                     engine_cc INTEGER DEFAULT 450,
                     nickname TEXT,
                     is_primary INTEGER DEFAULT 0,
-                    image_uri TEXT
+                    image_uri TEXT,
+                    rider_id TEXT DEFAULT ''
                 )
                 """.trimIndent()
             )
@@ -251,7 +291,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
                     timestamp INTEGER NOT NULL,
                     attempt_count INTEGER DEFAULT 0,
                     last_error TEXT,
-                    status TEXT DEFAULT 'PENDING'
+                    status TEXT DEFAULT 'PENDING',
+                    rider_id TEXT DEFAULT ''
                 )
                 """.trimIndent()
             )
@@ -334,60 +375,58 @@ class RydaDatabaseHelper private constructor(context: Context) :
     // --- RIDE OPERATIONS ---
 
     fun insertRide(ride: Ride) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("id", ride.id)
-                put("motorcycle_id", ride.motorcycleId)
-                put("title", ride.title)
-                put("status", ride.status.name)
-                put("start_time", ride.startTime)
-                put("end_time", ride.endTime)
-                put("total_distance_meters", ride.totalDistanceMeters)
-                put("moving_time_seconds", ride.movingTimeSeconds)
-                put("elapsed_time_seconds", ride.elapsedTimeSeconds)
-                put("max_speed_kmh", ride.maxSpeedKmh)
-                put("avg_speed_kmh", ride.avgSpeedKmh)
-                put("elevation_gain_meters", ride.elevationGainMeters)
-                put("sync_status", ride.syncStatus.name)
-                put("media_sync_status", ride.mediaSyncStatus.name)
-                put("is_private", if (ride.isPrivate) 1 else 0)
-                put("photo_uri", ride.photoUri)
-                put("club_ride_session_id", ride.clubRideSessionId)
-                put("rider_id", ride.riderId ?: "")
-            }
-            db.insertWithOnConflict(
-                "rides",
-                null,
-                values,
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("id", ride.id)
+            put("motorcycle_id", ride.motorcycleId)
+            put("title", ride.title)
+            put("status", ride.status.name)
+            put("start_time", ride.startTime)
+            put("end_time", ride.endTime)
+            put("total_distance_meters", ride.totalDistanceMeters)
+            put("moving_time_seconds", ride.movingTimeSeconds)
+            put("elapsed_time_seconds", ride.elapsedTimeSeconds)
+            put("max_speed_kmh", ride.maxSpeedKmh)
+            put("avg_speed_kmh", ride.avgSpeedKmh)
+            put("elevation_gain_meters", ride.elevationGainMeters)
+            put("sync_status", ride.syncStatus.name)
+            put("media_sync_status", ride.mediaSyncStatus.name)
+            put("is_private", if (ride.isPrivate) 1 else 0)
+            put("photo_uri", ride.photoUri)
+            put("club_ride_session_id", ride.clubRideSessionId)
+            put("rider_id", ride.riderId ?: "")
         }
+        db.insertWithOnConflict(
+            "rides",
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
     }
 
     fun updateRide(ride: Ride) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("motorcycle_id", ride.motorcycleId)
-                put("title", ride.title)
-                put("status", ride.status.name)
-                put("end_time", ride.endTime)
-                put("total_distance_meters", ride.totalDistanceMeters)
-                put("moving_time_seconds", ride.movingTimeSeconds)
-                put("elapsed_time_seconds", ride.elapsedTimeSeconds)
-                put("max_speed_kmh", ride.maxSpeedKmh)
-                put("avg_speed_kmh", ride.avgSpeedKmh)
-                put("elevation_gain_meters", ride.elevationGainMeters)
-                put("sync_status", ride.syncStatus.name)
-                put("media_sync_status", ride.mediaSyncStatus.name)
-                put("is_private", if (ride.isPrivate) 1 else 0)
-                put("photo_uri", ride.photoUri)
-                put("club_ride_session_id", ride.clubRideSessionId)
-                if (!ride.riderId.isNullOrBlank()) {
-                    put("rider_id", ride.riderId)
-                }
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("motorcycle_id", ride.motorcycleId)
+            put("title", ride.title)
+            put("status", ride.status.name)
+            put("end_time", ride.endTime)
+            put("total_distance_meters", ride.totalDistanceMeters)
+            put("moving_time_seconds", ride.movingTimeSeconds)
+            put("elapsed_time_seconds", ride.elapsedTimeSeconds)
+            put("max_speed_kmh", ride.maxSpeedKmh)
+            put("avg_speed_kmh", ride.avgSpeedKmh)
+            put("elevation_gain_meters", ride.elevationGainMeters)
+            put("sync_status", ride.syncStatus.name)
+            put("media_sync_status", ride.mediaSyncStatus.name)
+            put("is_private", if (ride.isPrivate) 1 else 0)
+            put("photo_uri", ride.photoUri)
+            put("club_ride_session_id", ride.clubRideSessionId)
+            if (!ride.riderId.isNullOrBlank()) {
+                put("rider_id", ride.riderId)
             }
-            db.update("rides", values, "id = ?", arrayOf(ride.id))
         }
+        db.update("rides", values, "id = ?", arrayOf(ride.id))
     }
 
     private fun cursorToRide(cursor: android.database.Cursor): Ride {
@@ -424,9 +463,9 @@ class RydaDatabaseHelper private constructor(context: Context) :
     fun getAllCompletedRides(currentUserId: String = ""): List<Ride> {
         val list = mutableListOf<Ride>()
         val query = if (currentUserId.isNotBlank()) {
-            "SELECT * FROM rides WHERE status = 'COMPLETED' AND (rider_id = ? OR rider_id = '' OR rider_id IS NULL) ORDER BY start_time DESC"
+            "SELECT * FROM rides WHERE status = 'COMPLETED' AND rider_id = ? ORDER BY start_time DESC"
         } else {
-            "SELECT * FROM rides WHERE status = 'COMPLETED' ORDER BY start_time DESC"
+            "SELECT * FROM rides WHERE status = 'COMPLETED' AND (rider_id = '' OR rider_id IS NULL) ORDER BY start_time DESC"
         }
         val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
         readableDatabase.rawQuery(query, args).use { cursor ->
@@ -446,11 +485,14 @@ class RydaDatabaseHelper private constructor(context: Context) :
         return null
     }
 
-    fun getRideByClubSessionId(sessionId: String): Ride? {
-        readableDatabase.rawQuery(
-            "SELECT * FROM rides WHERE club_ride_session_id = ? LIMIT 1",
-            arrayOf(sessionId)
-        ).use { cursor ->
+    fun getRideByClubSessionId(sessionId: String, currentUserId: String = ""): Ride? {
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM rides WHERE club_ride_session_id = ? AND rider_id = ? LIMIT 1"
+        } else {
+            "SELECT * FROM rides WHERE club_ride_session_id = ? AND (rider_id = '' OR rider_id IS NULL) LIMIT 1"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(sessionId, currentUserId) else arrayOf(sessionId)
+        readableDatabase.rawQuery(query, args).use { cursor ->
             if (cursor.moveToFirst()) {
                 return cursorToRide(cursor)
             }
@@ -459,17 +501,19 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun deleteRide(rideId: String) {
-        writableDatabase.use { db ->
-            db.delete("gps_points", "ride_id = ?", arrayOf(rideId))
-            db.delete("rides", "id = ?", arrayOf(rideId))
-        }
+        val db = writableDatabase
+        db.delete("gps_points", "ride_id = ?", arrayOf(rideId))
+        db.delete("rides", "id = ?", arrayOf(rideId))
     }
 
-    fun getIncompleteRide(): Ride? {
-        readableDatabase.rawQuery(
-            "SELECT * FROM rides WHERE status IN ('RECORDING', 'PAUSED') ORDER BY start_time DESC LIMIT 1",
-            null
-        ).use { cursor ->
+    fun getIncompleteRide(currentUserId: String = ""): Ride? {
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM rides WHERE status IN ('RECORDING', 'PAUSED') AND rider_id = ? ORDER BY start_time DESC LIMIT 1"
+        } else {
+            "SELECT * FROM rides WHERE status IN ('RECORDING', 'PAUSED') AND (rider_id = '' OR rider_id IS NULL) ORDER BY start_time DESC LIMIT 1"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
+        readableDatabase.rawQuery(query, args).use { cursor ->
             if (cursor.moveToFirst()) {
                 return cursorToRide(cursor)
             }
@@ -492,17 +536,23 @@ class RydaDatabaseHelper private constructor(context: Context) :
             put("attempt_count", operation.attemptCount)
             put("last_error", operation.lastError)
             put("status", operation.status.name)
+            put("rider_id", operation.riderId ?: "")
         }
         targetDb.insertWithOnConflict("sync_outbox", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun getPendingOutboxOperations(): List<OutboxOperation> {
+    fun getPendingOutboxOperations(currentUserId: String = ""): List<OutboxOperation> {
         val list = mutableListOf<OutboxOperation>()
-        readableDatabase.rawQuery(
-            "SELECT * FROM sync_outbox WHERE status IN ('PENDING', 'FAILED') ORDER BY timestamp ASC",
-            null
-        ).use { cursor ->
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM sync_outbox WHERE status IN ('PENDING', 'FAILED') AND rider_id = ? ORDER BY timestamp ASC"
+        } else {
+            "SELECT * FROM sync_outbox WHERE status IN ('PENDING', 'FAILED') AND (rider_id = '' OR rider_id IS NULL) ORDER BY timestamp ASC"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
+        readableDatabase.rawQuery(query, args).use { cursor ->
+            val riderIdx = cursor.getColumnIndex("rider_id")
             while (cursor.moveToNext()) {
+                val opRiderId = if (riderIdx != -1 && !cursor.isNull(riderIdx)) cursor.getString(riderIdx) else null
                 list.add(
                     OutboxOperation(
                         id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -514,7 +564,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
                         timestamp = cursor.getLong(cursor.getColumnIndexOrThrow("timestamp")),
                         attemptCount = cursor.getInt(cursor.getColumnIndexOrThrow("attempt_count")),
                         lastError = cursor.getString(cursor.getColumnIndexOrThrow("last_error")),
-                        status = OutboxStatus.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("status")))
+                        status = OutboxStatus.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("status"))),
+                        riderId = opRiderId
                     )
                 )
             }
@@ -523,41 +574,37 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun updateOutboxOperation(operation: OutboxOperation) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("attempt_count", operation.attemptCount)
-                put("last_error", operation.lastError)
-                put("status", operation.status.name)
-                put("server_id", operation.serverId)
-            }
-            db.update("sync_outbox", values, "id = ?", arrayOf(operation.id))
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("attempt_count", operation.attemptCount)
+            put("last_error", operation.lastError)
+            put("status", operation.status.name)
+            put("server_id", operation.serverId)
         }
+        db.update("sync_outbox", values, "id = ?", arrayOf(operation.id))
     }
 
     fun deleteOutboxOperation(id: String) {
-        writableDatabase.use { db ->
-            db.delete("sync_outbox", "id = ?", arrayOf(id))
-        }
+        val db = writableDatabase
+        db.delete("sync_outbox", "id = ?", arrayOf(id))
     }
 
     fun updateRideMotorcycle(rideId: String, motorcycleId: String?) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("motorcycle_id", motorcycleId)
-                put("sync_status", SyncStatus.LOCAL_ONLY.name)
-            }
-            db.update("rides", values, "id = ?", arrayOf(rideId))
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("motorcycle_id", motorcycleId)
+            put("sync_status", SyncStatus.LOCAL_ONLY.name)
         }
+        db.update("rides", values, "id = ?", arrayOf(rideId))
     }
 
     fun updateRidePhoto(rideId: String, photoUri: String?) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("photo_uri", photoUri)
-                put("sync_status", SyncStatus.LOCAL_ONLY.name)
-            }
-            db.update("rides", values, "id = ?", arrayOf(rideId))
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("photo_uri", photoUri)
+            put("sync_status", SyncStatus.LOCAL_ONLY.name)
         }
+        db.update("rides", values, "id = ?", arrayOf(rideId))
     }
 
     fun finishIncompleteRide(rideId: String): Ride? {
@@ -608,19 +655,18 @@ class RydaDatabaseHelper private constructor(context: Context) :
     // --- GPS POINT OPERATIONS ---
 
     fun insertGpsPoint(point: GpsPoint) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("ride_id", point.rideId)
-                put("sequence_number", point.sequenceNumber)
-                put("timestamp", point.timestamp)
-                put("latitude", point.latitude)
-                put("longitude", point.longitude)
-                put("altitude", point.altitude)
-                put("accuracy", point.accuracy)
-                put("speed_kmh", point.speedKmh)
-            }
-            db.insert("gps_points", null, values)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("ride_id", point.rideId)
+            put("sequence_number", point.sequenceNumber)
+            put("timestamp", point.timestamp)
+            put("latitude", point.latitude)
+            put("longitude", point.longitude)
+            put("altitude", point.altitude)
+            put("accuracy", point.accuracy)
+            put("speed_kmh", point.speedKmh)
         }
+        db.insert("gps_points", null, values)
     }
 
     fun insertGpsPointsBatch(points: List<GpsPoint>) {
@@ -751,12 +797,20 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     // --- MOTORCYCLE OPERATIONS ---
 
-    fun getAllMotorcycles(): List<Motorcycle> {
+    fun getAllMotorcycles(currentUserId: String = ""): List<Motorcycle> {
         val list = mutableListOf<Motorcycle>()
-        readableDatabase.rawQuery("SELECT * FROM motorcycles ORDER BY is_primary DESC, brand ASC", null).use { cursor ->
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM motorcycles WHERE rider_id = ? ORDER BY is_primary DESC, brand ASC"
+        } else {
+            "SELECT * FROM motorcycles WHERE (rider_id = '' OR rider_id IS NULL) ORDER BY is_primary DESC, brand ASC"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
+        readableDatabase.rawQuery(query, args).use { cursor ->
             while (cursor.moveToNext()) {
                 val imgIdx = cursor.getColumnIndex("image_uri")
                 val imgUri = if (imgIdx != -1) cursor.getString(imgIdx) else null
+                val riderIdx = cursor.getColumnIndex("rider_id")
+                val riderIdVal = if (riderIdx != -1 && !cursor.isNull(riderIdx)) cursor.getString(riderIdx) else null
                 list.add(
                     Motorcycle(
                         id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -767,7 +821,8 @@ class RydaDatabaseHelper private constructor(context: Context) :
                         engineCc = cursor.getInt(cursor.getColumnIndexOrThrow("engine_cc")),
                         nickname = cursor.getString(cursor.getColumnIndexOrThrow("nickname")),
                         isPrimary = cursor.getInt(cursor.getColumnIndexOrThrow("is_primary")) == 1,
-                        imageUri = imgUri
+                        imageUri = imgUri,
+                        riderId = riderIdVal
                     )
                 )
             }
@@ -775,11 +830,19 @@ class RydaDatabaseHelper private constructor(context: Context) :
         return list
     }
 
-    fun getPrimaryMotorcycle(): Motorcycle? {
-        readableDatabase.rawQuery("SELECT * FROM motorcycles WHERE is_primary = 1 LIMIT 1", null).use { cursor ->
+    fun getPrimaryMotorcycle(currentUserId: String = ""): Motorcycle? {
+        val query = if (currentUserId.isNotBlank()) {
+            "SELECT * FROM motorcycles WHERE is_primary = 1 AND rider_id = ? LIMIT 1"
+        } else {
+            "SELECT * FROM motorcycles WHERE is_primary = 1 AND (rider_id = '' OR rider_id IS NULL) LIMIT 1"
+        }
+        val args = if (currentUserId.isNotBlank()) arrayOf(currentUserId) else null
+        readableDatabase.rawQuery(query, args).use { cursor ->
             if (cursor.moveToFirst()) {
                 val imgIdx = cursor.getColumnIndex("image_uri")
                 val imgUri = if (imgIdx != -1) cursor.getString(imgIdx) else null
+                val riderIdx = cursor.getColumnIndex("rider_id")
+                val riderIdVal = if (riderIdx != -1 && !cursor.isNull(riderIdx)) cursor.getString(riderIdx) else null
                 return Motorcycle(
                     id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
                     brand = cursor.getString(cursor.getColumnIndexOrThrow("brand")),
@@ -789,63 +852,79 @@ class RydaDatabaseHelper private constructor(context: Context) :
                     engineCc = cursor.getInt(cursor.getColumnIndexOrThrow("engine_cc")),
                     nickname = cursor.getString(cursor.getColumnIndexOrThrow("nickname")),
                     isPrimary = true,
-                    imageUri = imgUri
+                    imageUri = imgUri,
+                    riderId = riderIdVal
                 )
             }
         }
-        return getAllMotorcycles().firstOrNull()
+        return getAllMotorcycles(currentUserId).firstOrNull()
     }
 
     fun insertMotorcycle(motorcycle: Motorcycle) {
-        writableDatabase.use { db ->
-            if (motorcycle.isPrimary) {
-                db.execSQL("UPDATE motorcycles SET is_primary = 0")
+        val db = writableDatabase
+        val ownerId = motorcycle.riderId ?: ""
+        if (motorcycle.isPrimary) {
+            if (ownerId.isNotBlank()) {
+                db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE rider_id = ?", arrayOf(ownerId))
+            } else {
+                db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE (rider_id = '' OR rider_id IS NULL)")
             }
-            val values = ContentValues().apply {
-                put("id", motorcycle.id)
-                put("brand", motorcycle.brand)
-                put("model", motorcycle.model)
-                put("variant", motorcycle.variant)
-                put("year", motorcycle.year)
-                put("engine_cc", motorcycle.engineCc)
-                put("nickname", motorcycle.nickname)
-                put("is_primary", if (motorcycle.isPrimary) 1 else 0)
-                put("image_uri", motorcycle.imageUri)
-            }
-            db.insertWithOnConflict("motorcycles", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
+        val values = ContentValues().apply {
+            put("id", motorcycle.id)
+            put("brand", motorcycle.brand)
+            put("model", motorcycle.model)
+            put("variant", motorcycle.variant)
+            put("year", motorcycle.year)
+            put("engine_cc", motorcycle.engineCc)
+            put("nickname", motorcycle.nickname)
+            put("is_primary", if (motorcycle.isPrimary) 1 else 0)
+            put("image_uri", motorcycle.imageUri)
+            put("rider_id", ownerId)
+        }
+        db.insertWithOnConflict("motorcycles", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun setPrimaryMotorcycle(bikeId: String) {
-        writableDatabase.use { db ->
-            db.execSQL("UPDATE motorcycles SET is_primary = 0")
-            db.execSQL("UPDATE motorcycles SET is_primary = 1 WHERE id = '$bikeId'")
+    fun setPrimaryMotorcycle(bikeId: String, currentUserId: String = "") {
+        val db = writableDatabase
+        if (currentUserId.isNotBlank()) {
+            db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE rider_id = ?", arrayOf(currentUserId))
+            db.execSQL("UPDATE motorcycles SET is_primary = 1 WHERE id = ? AND rider_id = ?", arrayOf(bikeId, currentUserId))
+        } else {
+            db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE (rider_id = '' OR rider_id IS NULL)")
+            db.execSQL("UPDATE motorcycles SET is_primary = 1 WHERE id = ? AND (rider_id = '' OR rider_id IS NULL)", arrayOf(bikeId))
         }
     }
 
     fun deleteMotorcycle(bikeId: String) {
-        writableDatabase.use { db ->
-            db.delete("motorcycles", "id = ?", arrayOf(bikeId))
-        }
+        val db = writableDatabase
+        db.delete("motorcycles", "id = ?", arrayOf(bikeId))
     }
 
     fun updateMotorcycle(motorcycle: Motorcycle) {
-        writableDatabase.use { db ->
-            if (motorcycle.isPrimary) {
-                db.execSQL("UPDATE motorcycles SET is_primary = 0")
+        val db = writableDatabase
+        val ownerId = motorcycle.riderId ?: ""
+        if (motorcycle.isPrimary) {
+            if (ownerId.isNotBlank()) {
+                db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE rider_id = ?", arrayOf(ownerId))
+            } else {
+                db.execSQL("UPDATE motorcycles SET is_primary = 0 WHERE (rider_id = '' OR rider_id IS NULL)")
             }
-            val values = ContentValues().apply {
-                put("brand", motorcycle.brand)
-                put("model", motorcycle.model)
-                put("variant", motorcycle.variant)
-                put("year", motorcycle.year)
-                put("engine_cc", motorcycle.engineCc)
-                put("nickname", motorcycle.nickname)
-                put("is_primary", if (motorcycle.isPrimary) 1 else 0)
-                put("image_uri", motorcycle.imageUri)
-            }
-            db.update("motorcycles", values, "id = ?", arrayOf(motorcycle.id))
         }
+        val values = ContentValues().apply {
+            put("brand", motorcycle.brand)
+            put("model", motorcycle.model)
+            put("variant", motorcycle.variant)
+            put("year", motorcycle.year)
+            put("engine_cc", motorcycle.engineCc)
+            put("nickname", motorcycle.nickname)
+            put("is_primary", if (motorcycle.isPrimary) 1 else 0)
+            put("image_uri", motorcycle.imageUri)
+            if (ownerId.isNotBlank()) {
+                put("rider_id", ownerId)
+            }
+        }
+        db.update("motorcycles", values, "id = ?", arrayOf(motorcycle.id))
     }
 
     // --- RIDER PROFILE OPERATIONS ---
@@ -879,25 +958,24 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun updateProfile(profile: RiderProfile) {
-        writableDatabase.use { db ->
-            val targetId = if (profile.id.isNotBlank()) profile.id else "rider_local_1"
-            val values = ContentValues().apply {
-                put("id", targetId)
-                put("display_name", profile.displayName)
-                put("bio", profile.bio)
-                put("city", profile.city)
-                put("avatar_url", profile.avatarUrl)
-                put("is_profile_public", if (profile.isProfilePublic) 1 else 0)
-                put("total_rides", profile.totalRides)
-                put("total_distance_km", profile.totalDistanceKm)
-                put("total_time_hours", profile.totalTimeHours)
-                put("active_tag_id", profile.activeTagId)
-                put("active_tag_name", profile.activeTagName)
-            }
-            val rows = db.update("rider_profile", values, null, null)
-            if (rows == 0) {
-                db.insertWithOnConflict("rider_profile", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+        val db = writableDatabase
+        val targetId = if (profile.id.isNotBlank()) profile.id else "rider_local_1"
+        val values = ContentValues().apply {
+            put("id", targetId)
+            put("display_name", profile.displayName)
+            put("bio", profile.bio)
+            put("city", profile.city)
+            put("avatar_url", profile.avatarUrl)
+            put("is_profile_public", if (profile.isProfilePublic) 1 else 0)
+            put("total_rides", profile.totalRides)
+            put("total_distance_km", profile.totalDistanceKm)
+            put("total_time_hours", profile.totalTimeHours)
+            put("active_tag_id", profile.activeTagId)
+            put("active_tag_name", profile.activeTagName)
+        }
+        val rows = db.update("rider_profile", values, null, null)
+        if (rows == 0) {
+            db.insertWithOnConflict("rider_profile", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
 
@@ -917,14 +995,13 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun unlockTag(userId: String = "rider_local_1", tagId: String) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("user_id", userId)
-                put("tag_id", tagId)
-                put("unlocked_at", System.currentTimeMillis().toString())
-            }
-            db.insertWithOnConflict("rider_tags", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("user_id", userId)
+            put("tag_id", tagId)
+            put("unlocked_at", System.currentTimeMillis().toString())
         }
+        db.insertWithOnConflict("rider_tags", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     fun getUserAchievementProgress(userId: String = "rider_local_1"): Map<String, Pair<Double, Boolean>> {
@@ -949,33 +1026,27 @@ class RydaDatabaseHelper private constructor(context: Context) :
         progressValue: Double,
         isUnlocked: Boolean
     ) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("user_id", userId)
-                put("achievement_id", achievementId)
-                put("progress_value", progressValue)
-                put("is_unlocked", if (isUnlocked) 1 else 0)
-                if (isUnlocked) {
-                    put("unlocked_at", System.currentTimeMillis().toString())
-                }
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("user_id", userId)
+            put("achievement_id", achievementId)
+            put("progress_value", progressValue)
+            put("is_unlocked", if (isUnlocked) 1 else 0)
+            if (isUnlocked) {
+                put("unlocked_at", System.currentTimeMillis().toString())
             }
-            db.insertWithOnConflict("user_achievements", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
+        db.insertWithOnConflict("user_achievements", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun clearAllUserData() {
-        writableDatabase.use { db ->
-            db.delete("gps_points", null, null)
-            db.delete("rides", null, null)
-            db.delete("motorcycles", null, null)
-            db.delete("rider_profile", null, null)
-            try { db.delete("user_achievements", null, null) } catch (_: Exception) {}
-            try { db.delete("rider_tags", null, null) } catch (_: Exception) {}
-            try { db.delete("community_posts", null, null) } catch (_: Exception) {}
-            try { db.delete("clubs", null, null) } catch (_: Exception) {}
-            try { db.delete("rally_events", null, null) } catch (_: Exception) {}
-            try { db.delete("sync_outbox", null, null) } catch (_: Exception) {}
-        }
+        val db = writableDatabase
+        try { db.delete("rider_profile", null, null) } catch (_: Exception) {}
+        try { db.delete("user_achievements", null, null) } catch (_: Exception) {}
+        try { db.delete("rider_tags", null, null) } catch (_: Exception) {}
+        try { db.delete("community_posts", null, null) } catch (_: Exception) {}
+        try { db.delete("clubs", null, null) } catch (_: Exception) {}
+        try { db.delete("rally_events", null, null) } catch (_: Exception) {}
     }
 
     // --- COMMUNITY POST OPERATIONS ---
@@ -1024,31 +1095,30 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun insertCommunityPost(post: CommunityPost) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("id", post.id)
-                put("author_id", post.authorId)
-                put("author_username", post.authorUsername)
-                put("author_display_name", post.authorDisplayName)
-                put("author_avatar_url", post.authorAvatarUrl)
-                put("author_city", post.authorCity)
-                put("post_type", post.postType)
-                put("caption", post.caption)
-                put("image_url", post.imageUrl)
-                put("created_at", post.createdAt)
-                put("ride_id", post.rideTelemetry?.id ?: "")
-                put("ride_title", post.rideTelemetry?.title ?: "")
-                put("total_distance_km", post.rideTelemetry?.totalDistanceKm ?: 0.0)
-                put("moving_time_seconds", post.rideTelemetry?.movingTimeSeconds ?: 0L)
-                put("avg_speed_kmh", post.rideTelemetry?.avgSpeedKmh ?: 0.0)
-                put("motorcycle_name", post.rideTelemetry?.motorcycleName ?: "Motorcycle")
-                put("likes_count", post.likesCount)
-                put("comments_count", post.commentsCount)
-                put("is_liked", if (post.isLiked) 1 else 0)
-                put("is_following_author", if (post.isFollowingAuthor) 1 else 0)
-            }
-            db.insertWithOnConflict("community_posts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("id", post.id)
+            put("author_id", post.authorId)
+            put("author_username", post.authorUsername)
+            put("author_display_name", post.authorDisplayName)
+            put("author_avatar_url", post.authorAvatarUrl)
+            put("author_city", post.authorCity)
+            put("post_type", post.postType)
+            put("caption", post.caption)
+            put("image_url", post.imageUrl)
+            put("created_at", post.createdAt)
+            put("ride_id", post.rideTelemetry?.id ?: "")
+            put("ride_title", post.rideTelemetry?.title ?: "")
+            put("total_distance_km", post.rideTelemetry?.totalDistanceKm ?: 0.0)
+            put("moving_time_seconds", post.rideTelemetry?.movingTimeSeconds ?: 0L)
+            put("avg_speed_kmh", post.rideTelemetry?.avgSpeedKmh ?: 0.0)
+            put("motorcycle_name", post.rideTelemetry?.motorcycleName ?: "Motorcycle")
+            put("likes_count", post.likesCount)
+            put("comments_count", post.commentsCount)
+            put("is_liked", if (post.isLiked) 1 else 0)
+            put("is_following_author", if (post.isFollowingAuthor) 1 else 0)
         }
+        db.insertWithOnConflict("community_posts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     // --- CLUB & RALLY OPERATIONS ---
@@ -1056,12 +1126,14 @@ class RydaDatabaseHelper private constructor(context: Context) :
     fun getAllClubs(cityFilter: String? = null): List<Club> {
         val list = mutableListOf<Club>()
         try {
-            val query = if (cityFilter.isNullOrBlank() || cityFilter == "All") {
-                "SELECT * FROM clubs ORDER BY is_verified DESC, name ASC"
+            val hasFilter = !cityFilter.isNullOrBlank() && cityFilter != "All"
+            val query = if (hasFilter) {
+                "SELECT * FROM clubs WHERE city = ? ORDER BY is_verified DESC, name ASC"
             } else {
-                "SELECT * FROM clubs WHERE city = '$cityFilter' ORDER BY is_verified DESC, name ASC"
+                "SELECT * FROM clubs ORDER BY is_verified DESC, name ASC"
             }
-            readableDatabase.rawQuery(query, null).use { cursor ->
+            val args = if (hasFilter) arrayOf(cityFilter!!) else null
+            readableDatabase.rawQuery(query, args).use { cursor ->
                 while (cursor.moveToNext()) {
                     val myRoleIdx = cursor.getColumnIndex("my_role")
                     val myRoleVal = if (myRoleIdx != -1 && !cursor.isNull(myRoleIdx)) cursor.getString(myRoleIdx) else null
@@ -1089,24 +1161,23 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun insertClub(club: Club) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("id", club.id)
-                put("name", club.name)
-                put("slug", club.slug)
-                put("description", club.description)
-                put("city", club.city)
-                put("banner_url", club.bannerUrl)
-                put("logo_url", club.logoUrl)
-                put("is_verified", if (club.isVerified) 1 else 0)
-                put("policy", club.policy)
-                put("total_mileage_km", club.totalMileageKm)
-                put("members_count", club.membersCount)
-                put("is_member", if (club.isMember) 1 else 0)
-                put("my_role", club.myRole)
-            }
-            db.insertWithOnConflict("clubs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("id", club.id)
+            put("name", club.name)
+            put("slug", club.slug)
+            put("description", club.description)
+            put("city", club.city)
+            put("banner_url", club.bannerUrl)
+            put("logo_url", club.logoUrl)
+            put("is_verified", if (club.isVerified) 1 else 0)
+            put("policy", club.policy)
+            put("total_mileage_km", club.totalMileageKm)
+            put("members_count", club.membersCount)
+            put("is_member", if (club.isMember) 1 else 0)
+            put("my_role", club.myRole)
         }
+        db.insertWithOnConflict("clubs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun getAllRallyEvents(): List<RidingEvent> {
@@ -1142,26 +1213,25 @@ class RydaDatabaseHelper private constructor(context: Context) :
     }
 
     fun insertRallyEvent(event: RidingEvent) {
-        writableDatabase.use { db ->
-            val values = ContentValues().apply {
-                put("id", event.id)
-                put("club_id", event.clubId)
-                put("club_name", event.clubName)
-                put("title", event.title)
-                put("description", event.description)
-                put("meeting_point", event.meetingPoint)
-                put("destination", event.destination)
-                put("start_time", event.startTime)
-                put("rider_limit", event.riderLimit)
-                put("pace", event.pace)
-                put("distance_km", event.distanceKm)
-                put("is_official", if (event.isOfficial) 1 else 0)
-                put("confirmed_count", event.confirmedCount)
-                put("interested_count", event.interestedCount)
-                put("my_rsvp", event.myRsvp)
-            }
-            db.insertWithOnConflict("rally_events", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("id", event.id)
+            put("club_id", event.clubId)
+            put("club_name", event.clubName)
+            put("title", event.title)
+            put("description", event.description)
+            put("meeting_point", event.meetingPoint)
+            put("destination", event.destination)
+            put("start_time", event.startTime)
+            put("rider_limit", event.riderLimit)
+            put("pace", event.pace)
+            put("distance_km", event.distanceKm)
+            put("is_official", if (event.isOfficial) 1 else 0)
+            put("confirmed_count", event.confirmedCount)
+            put("interested_count", event.interestedCount)
+            put("my_rsvp", event.myRsvp)
         }
+        db.insertWithOnConflict("rally_events", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun getRidesForMotorcycle(bikeId: String): List<Ride> {

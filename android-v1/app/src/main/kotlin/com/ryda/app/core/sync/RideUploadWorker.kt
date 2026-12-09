@@ -12,6 +12,7 @@ import com.ryda.app.core.network.GpsPointDto
 import com.ryda.app.core.network.RetrofitBuilder
 import com.ryda.app.core.network.RideRequest
 import com.ryda.app.data.repository.RydaRepository
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -34,9 +35,12 @@ class RideUploadWorker(
         // Skip sync if user has explicitly enabled offline-only mode in Settings
         if (tokenDs.isOfflineOnly()) return Result.success()
 
+        val currentUsername = tokenDs.usernameFlow.first() ?: ""
+        if (currentUsername.isBlank()) return Result.success()
+
         val api = RetrofitBuilder.getService(tokenDs)
 
-        val unsyncedRides = db.getAllCompletedRides().filter {
+        val unsyncedRides = db.getAllCompletedRides(currentUsername).filter {
             it.syncStatus == SyncStatus.LOCAL_ONLY || it.syncStatus == SyncStatus.SYNC_PENDING
         }
 
