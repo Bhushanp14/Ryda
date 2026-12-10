@@ -31,6 +31,7 @@ class PostSerializer(serializers.ModelSerializer):
     author_display_name = serializers.SerializerMethodField()
     author_avatar_url = serializers.SerializerMethodField()
     author_city = serializers.SerializerMethodField()
+    club_id = serializers.UUIDField(source='club.id', read_only=True, allow_null=True)
     ride_telemetry = serializers.SerializerMethodField()
     likes_count = serializers.SerializerMethodField()
     comments_count = serializers.SerializerMethodField()
@@ -41,7 +42,7 @@ class PostSerializer(serializers.ModelSerializer):
         model = Post
         fields = [
             'id', 'author_id', 'author_username', 'author_display_name', 'author_avatar_url', 'author_city',
-            'ride', 'post_type', 'caption', 'image_url', 'created_at',
+            'club_id', 'ride', 'post_type', 'caption', 'image_url', 'created_at',
             'ride_telemetry', 'likes_count', 'comments_count', 'is_liked', 'is_following_author'
         ]
 
@@ -98,6 +99,27 @@ class PostSerializer(serializers.ModelSerializer):
         return False
 
 class PostCreateSerializer(serializers.ModelSerializer):
+    club_id = serializers.UUIDField(required=False, allow_null=True)
+
     class Meta:
         model = Post
-        fields = ['ride', 'post_type', 'caption', 'image_url']
+        fields = ['ride', 'post_type', 'caption', 'image_url', 'club_id']
+
+    def validate(self, attrs):
+        club_id = attrs.pop('club_id', None)
+        if club_id:
+            from apps.clubs.models import Club, ClubMember
+            try:
+                club = Club.objects.get(id=club_id)
+            except Club.DoesNotExist:
+                raise serializers.ValidationError({'club_id': 'Specified club does not exist.'})
+
+            request = self.context.get('request')
+            if request and request.user.is_authenticated:
+                is_member = ClubMember.objects.filter(club=club, user=request.user).exists()
+                if not is_member:
+                    raise serializers.ValidationError({'club_id': 'You must be a member of this club to post on its feed.'})
+                attrs['club'] = club
+            else:
+                raise serializers.ValidationError({'club_id': 'Authentication required to post to a club feed.'})
+        return attrs

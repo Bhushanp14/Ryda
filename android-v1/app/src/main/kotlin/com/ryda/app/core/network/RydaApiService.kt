@@ -395,9 +395,12 @@ interface RydaApiService {
 
     // ── Phase 5: Community Foundation ──────────────────────────────────────────
     @GET("community/feed/")
-    suspend fun getCommunityFeed(@Query("tab") tab: String = "following"): Response<List<CommunityPost>>
+    suspend fun getCommunityFeed(
+        @Query("tab") tab: String = "following",
+        @Query("club_id") clubId: String? = null
+    ): Response<List<CommunityPost>>
 
-    @POST("community/posts/")
+    @POST("community/feed/")
     suspend fun createCommunityPost(@Body body: PostCreateRequest): Response<CommunityPost>
 
     @POST("community/posts/{id}/like/")
@@ -428,8 +431,48 @@ interface RydaApiService {
     @GET("clubs/{id}/")
     suspend fun getClubDetail(@Path("id") id: String): Response<Club>
 
+    @PATCH("clubs/{id}/")
+    suspend fun updateClubDetails(@Path("id") id: String, @Body body: Map<String, String>): Response<Club>
+
+    @DELETE("clubs/{id}/")
+    suspend fun deleteClub(@Path("id") id: String): Response<Map<String, String>>
+
+    @GET("clubs/{club_id}/members/")
+    suspend fun getClubMembers(@Path("club_id") clubId: String): Response<List<ClubMemberItem>>
+
+    @PATCH("clubs/{club_id}/members/{user_id}/")
+    suspend fun updateClubMemberRole(
+        @Path("club_id") clubId: String,
+        @Path("user_id") userId: Int,
+        @Body body: Map<String, String>
+    ): Response<ClubMemberItem>
+
+    @DELETE("clubs/{club_id}/members/{user_id}/")
+    suspend fun removeClubMember(
+        @Path("club_id") clubId: String,
+        @Path("user_id") userId: Int
+    ): Response<Map<String, String>>
+
+    @POST("clubs/{club_id}/transfer-leadership/")
+    suspend fun transferClubLeadership(
+        @Path("club_id") clubId: String,
+        @Body body: Map<String, Int>
+    ): Response<Map<String, String>>
+
     @POST("clubs/{id}/join/")
     suspend fun toggleClubMembership(@Path("id") id: String): Response<ClubJoinResponse>
+
+    @POST("clubs/{id}/invite/")
+    suspend fun createClubInvite(@Path("id") id: String): Response<Map<String, String>>
+
+    @POST("clubs/{id}/invite/revoke/")
+    suspend fun revokeClubInvite(@Path("id") id: String): Response<Map<String, String>>
+
+    @GET("clubs/invite/{token}/")
+    suspend fun validateClubInvite(@Path("token") token: String): Response<Map<String, String>>
+
+    @POST("clubs/invite/{token}/accept/")
+    suspend fun acceptClubInvite(@Path("token") token: String): Response<Map<String, String>>
 
     @GET("clubs/{id}/events/")
     suspend fun getClubEvents(@Path("id") id: String): Response<List<RidingEvent>>

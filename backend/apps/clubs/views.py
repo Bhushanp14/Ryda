@@ -1,9 +1,13 @@
+import secrets
+from datetime import timedelta
+from django.db import models, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.contrib.auth.models import User
 from rest_framework import views, generics, permissions, status
 from rest_framework.response import Response
-from .models import Club, ClubMember, RidingEvent, EventRsvp
+from .models import Club, ClubMember, RidingEvent, EventRsvp, ClubPolicy, ClubInvitation
 from .serializers import ClubSerializer, RidingEventSerializer, ClubMemberSerializer
 
 
@@ -78,10 +82,158 @@ class ClubListView(generics.ListCreateAPIView):
         # Creator is automatically a LEADER member
         ClubMember.objects.create(club=club, user=self.request.user, role='LEADER')
 
-class ClubDetailView(generics.RetrieveAPIView):
-    queryset = Club.objects.all().prefetch_related('members', 'events')
-    serializer_class = ClubSerializer
+class ClubDetailView(views.APIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get(self, request, pk):
+        club = get_object_or_404(Club.objects.prefetch_related('members', 'events'), id=pk)
+        serializer = ClubSerializer(club, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        if not request.user.is_authenticated:
+            return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=pk)
+            actor_membership = ClubMember.objects.filter(club=club, user=request.user).first()
+            if not actor_membership or actor_membership.role not in ['LEADER', 'CO_LEADER']:
+                return Response({'error': 'Only leaders or co-leaders can update club details.'}, status=status.HTTP_403_FORBIDDEN)
+
+            serializer = ClubSerializer(club, data=request.data, partial=True, context={'request': request})
+            if serializer.is_valid():
+                serializer.save()
+                return Response(serializer.data, status=status.HTTP_200_OK)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        if not request.user.is_authenticated:
+            return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=pk)
+            actor_membership = ClubMember.objects.filter(club=club, user=request.user).first()
+            if not actor_membership or actor_membership.role != 'LEADER':
+                return Response({'error': 'Only the club leader can delete the club.'}, status=status.HTTP_403_FORBIDDEN)
+
+            if club.members.count() > 1:
+                return Response({'error': 'Clubs can only be deleted when the leader is the sole remaining member.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            club.delete()
+            return Response({'message': 'Club deleted successfully.'}, status=status.HTTP_200_OK)
+
+
+class ClubMemberListDetailView(views.APIView):
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get(self, request, club_id):
+        club = get_object_or_404(Club, id=club_id)
+        if club.policy == ClubPolicy.INVITE_ONLY:
+            if not request.user.is_authenticated or not ClubMember.objects.filter(club=club, user=request.user).exists():
+                return Response({'error': 'You must be a member of this private club to view the member list.'}, status=status.HTTP_403_FORBIDDEN)
+
+        members = club.members.all().select_related('user', 'user__rider_profile').order_by('joined_at')
+        serializer = ClubMemberSerializer(members, many=True, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class ClubMemberManageView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def patch(self, request, club_id, user_id):
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=club_id)
+            actor_membership = ClubMember.objects.filter(club=club, user=request.user).first()
+            if not actor_membership or actor_membership.role not in ['LEADER', 'CO_LEADER']:
+                return Response({'error': 'Only leaders or co-leaders can manage member roles.'}, status=status.HTTP_403_FORBIDDEN)
+
+            target_user = get_object_or_404(User, id=user_id)
+            if target_user.id == request.user.id:
+                return Response({'error': 'You cannot change your own role through this endpoint.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            target_membership = ClubMember.objects.filter(club=club, user=target_user).first()
+            if not target_membership:
+                return Response({'error': 'Target user is not a member of this club.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if target_membership.role == 'LEADER':
+                return Response({'error': "The Leader's role cannot be modified through this endpoint. Use leadership transfer instead."}, status=status.HTTP_400_BAD_REQUEST)
+
+            new_role = request.data.get('role', '').upper()
+            if new_role not in ['CO_LEADER', 'MEMBER']:
+                return Response({'error': 'Invalid role specified. Must be CO_LEADER or MEMBER.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Permission Matrix:
+            # - Promote Member to Co-leader: LEADER and CO_LEADER allowed
+            # - Demote Co-leader to Member: LEADER allowed ONLY
+            if new_role == 'MEMBER' and target_membership.role == 'CO_LEADER':
+                if actor_membership.role != 'LEADER':
+                    return Response({'error': 'Co-leaders cannot demote other co-leaders.'}, status=status.HTTP_403_FORBIDDEN)
+
+            target_membership.role = new_role
+            target_membership.save()
+
+            serializer = ClubMemberSerializer(target_membership, context={'request': request})
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def delete(self, request, club_id, user_id):
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=club_id)
+            target_user = get_object_or_404(User, id=user_id)
+            target_membership = ClubMember.objects.filter(club=club, user=target_user).first()
+
+            if not target_membership:
+                return Response({'error': 'Target user is not a member of this club.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if target_membership.role == 'LEADER':
+                return Response({'error': 'The Leader cannot be removed or leave without transferring leadership.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Self removal (User leaving the club)
+            if request.user.id == target_user.id:
+                target_membership.delete()
+                return Response({'message': 'You have left the club.'}, status=status.HTTP_200_OK)
+
+            # Removing another member
+            actor_membership = ClubMember.objects.filter(club=club, user=request.user).first()
+            if not actor_membership or actor_membership.role not in ['LEADER', 'CO_LEADER']:
+                return Response({'error': 'Only leaders or co-leaders can remove members.'}, status=status.HTTP_403_FORBIDDEN)
+
+            target_membership.delete()
+            return Response({'message': 'Member removed from club successfully.'}, status=status.HTTP_200_OK)
+
+
+class ClubLeadershipTransferView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id):
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=club_id)
+            actor_membership = ClubMember.objects.filter(club=club, user=request.user).first()
+
+            if not actor_membership or actor_membership.role != 'LEADER':
+                return Response({'error': 'Only the current Leader can transfer leadership.'}, status=status.HTTP_403_FORBIDDEN)
+
+            target_user_id = request.data.get('target_user_id')
+            if not target_user_id:
+                return Response({'error': 'target_user_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            target_user = get_object_or_404(User, id=target_user_id)
+            if target_user.id == request.user.id:
+                return Response({'error': 'You are already the Leader of this club.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            target_membership = ClubMember.objects.filter(club=club, user=target_user).first()
+            if not target_membership:
+                return Response({'error': 'Target user is not a member of this club.'}, status=status.HTTP_404_NOT_FOUND)
+
+            # Transfer leadership
+            actor_membership.role = 'CO_LEADER'
+            actor_membership.save()
+
+            target_membership.role = 'LEADER'
+            target_membership.save()
+
+            return Response({
+                'message': f'Leadership successfully transferred to {target_user.username}.',
+                'new_leader_id': target_user.id,
+                'my_role': 'CO_LEADER'
+            }, status=status.HTTP_200_OK)
 
 class ClubJoinToggleView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -90,9 +242,16 @@ class ClubJoinToggleView(views.APIView):
         club = get_object_or_404(Club, id=club_id)
         membership = ClubMember.objects.filter(club=club, user=request.user).first()
         if membership:
+            if membership.role == 'LEADER' and club.members.count() > 1:
+                return Response({'error': 'Leaders must transfer leadership before leaving a club with active members.'}, status=status.HTTP_400_BAD_REQUEST)
             membership.delete()
             is_member = False
         else:
+            if club.policy == ClubPolicy.INVITE_ONLY:
+                return Response(
+                    {'error': 'This club is invite-only. You need an invitation link to join.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
             ClubMember.objects.create(club=club, user=request.user, role='MEMBER')
             is_member = True
 
@@ -102,11 +261,119 @@ class ClubJoinToggleView(views.APIView):
             'members_count': club.members.count()
         }, status=status.HTTP_200_OK)
 
+
+class ClubInviteCreateView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id):
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=club_id)
+            is_authorized = ClubMember.objects.filter(club=club, user=request.user, role__in=['LEADER', 'CO_LEADER']).exists()
+            if not is_authorized:
+                return Response({'error': 'Only active leaders or co-leaders can create invitation links.'}, status=status.HTTP_403_FORBIDDEN)
+
+            # Generate a new cryptographically secure invitation token
+            raw_token = secrets.token_urlsafe(32)
+            token_hash = ClubInvitation.hash_token(raw_token)
+            expires_at = timezone.now() + timedelta(days=7)
+
+            # Revoke any prior active invites for this club to maintain single active link
+            ClubInvitation.objects.filter(club=club, revoked_at__isnull=True).update(revoked_at=timezone.now())
+
+            # Store ONLY token_hash in database, returning raw_token only once upon creation
+            ClubInvitation.objects.create(
+                club=club,
+                token_hash=token_hash,
+                created_by=request.user,
+                expires_at=expires_at
+            )
+
+            invite_url = f"https://api.ryda.bhushanparab.com/api/v1/clubs/invite/{raw_token}/"
+            return Response({
+                'club_id': str(club.id),
+                'token': raw_token,
+                'invite_url': invite_url,
+                'expires_at': expires_at.isoformat()
+            }, status=status.HTTP_201_CREATED)
+
+
+class ClubInviteValidateView(views.APIView):
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get(self, request, token):
+        token_hash = ClubInvitation.hash_token(token)
+        inv = ClubInvitation.objects.filter(token_hash=token_hash).select_related('club', 'created_by').first()
+        if not inv or not inv.is_valid():
+            return Response({'error': 'Invitation link is invalid, expired, or revoked.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        is_member = False
+        if request.user.is_authenticated:
+            is_member = ClubMember.objects.filter(club=inv.club, user=request.user).exists()
+
+        return Response({
+            'club_id': str(inv.club.id),
+            'club_name': inv.club.name,
+            'club_city': inv.club.city,
+            'club_policy': inv.club.policy,
+            'is_valid': True,
+            'is_member': is_member,
+            'expires_at': inv.expires_at.isoformat()
+        }, status=status.HTTP_200_OK)
+
+
+class ClubInviteAcceptView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, token):
+        token_hash = ClubInvitation.hash_token(token)
+        inv = ClubInvitation.objects.filter(token_hash=token_hash).select_related('club').first()
+        if not inv or not inv.is_valid():
+            return Response({'error': 'Invitation link is invalid, expired, or revoked.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        club = inv.club
+        membership, created = ClubMember.objects.get_or_create(
+            club=club,
+            user=request.user,
+            defaults={'role': 'MEMBER'}
+        )
+
+        return Response({
+            'club_id': str(club.id),
+            'club_name': club.name,
+            'is_member': True,
+            'message': f"You have successfully joined {club.name}!"
+        }, status=status.HTTP_200_OK)
+
+
+class ClubInviteRevokeView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id):
+        with transaction.atomic():
+            club = get_object_or_404(Club.objects.select_for_update(), id=club_id)
+            is_authorized = ClubMember.objects.filter(club=club, user=request.user, role__in=['LEADER', 'CO_LEADER']).exists()
+            if not is_authorized:
+                return Response({'error': 'Only active leaders or co-leaders can revoke invitation links.'}, status=status.HTTP_403_FORBIDDEN)
+
+            updated_count = ClubInvitation.objects.filter(
+                club=club,
+                revoked_at__isnull=True
+            ).update(revoked_at=timezone.now())
+
+            return Response({
+                'club_id': str(club.id),
+                'revoked_count': updated_count,
+                'message': 'All active invitation links for this club have been revoked.'
+            }, status=status.HTTP_200_OK)
+
 class ClubEventsView(views.APIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get(self, request, club_id):
         club = get_object_or_404(Club, id=club_id)
+        if club.policy == ClubPolicy.INVITE_ONLY:
+            if not request.user.is_authenticated or not ClubMember.objects.filter(club=club, user=request.user).exists():
+                return Response({'error': 'You must be a member of this private club to view events.'}, status=status.HTTP_403_FORBIDDEN)
         events = club.events.all().prefetch_related('rsvps')
         serializer = RidingEventSerializer(events, many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -115,6 +382,9 @@ class ClubEventsView(views.APIView):
         if not request.user.is_authenticated:
             return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
         club = get_object_or_404(Club, id=club_id)
+        is_authorized = ClubMember.objects.filter(club=club, user=request.user, role__in=['LEADER', 'CO_LEADER']).exists()
+        if not is_authorized:
+            return Response({'error': 'Only leaders or co-leaders can create events.'}, status=status.HTTP_403_FORBIDDEN)
         serializer = RidingEventSerializer(data=request.data, context={'request': request})
         if serializer.is_valid():
             event = serializer.save(club=club, created_by=request.user)
@@ -128,15 +398,21 @@ class ExploreEventsView(views.APIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get(self, request):
-        events = RidingEvent.objects.all().select_related('club').prefetch_related('rsvps')
-        serializer = RidingEventSerializer(events[:20], many=True, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        # Global Club Events endpoint must not expose any Club Events (neither OPEN nor INVITE_ONLY)
+        return Response([], status=status.HTTP_200_OK)
 
 class EventRsvpToggleView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, event_id):
         event = get_object_or_404(RidingEvent, id=event_id)
+        if event.club.policy == ClubPolicy.INVITE_ONLY:
+            if not ClubMember.objects.filter(club=event.club, user=request.user).exists():
+                return Response(
+                    {'error': 'You must be a member of this private club to RSVP for its events.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
         desired_status = request.data.get('status', 'GOING').upper()
         if desired_status not in ['GOING', 'INTERESTED', 'DECLINED']:
             desired_status = 'GOING'
@@ -166,6 +442,9 @@ class ClubLeaderboardView(views.APIView):
 
     def get(self, request, club_id):
         club = get_object_or_404(Club, id=club_id)
+        if club.policy == ClubPolicy.INVITE_ONLY:
+            if not ClubMember.objects.filter(club=club, user=request.user).exists():
+                return Response({'error': 'You must be a member of this private club to view the leaderboard.'}, status=status.HTTP_403_FORBIDDEN)
         period = request.query_params.get('period', 'monthly').lower()
 
         member_users = set(ClubMember.objects.filter(club=club).values_list('user', flat=True))

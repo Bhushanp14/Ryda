@@ -9,17 +9,27 @@ class PostFeedView(views.APIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get(self, request):
-        tab = request.query_params.get('tab', 'following').lower()
-        if tab == 'following' and request.user.is_authenticated:
-            following_user_ids = RiderFollow.objects.filter(follower=request.user).values_list('following_id', flat=True)
-            # Include user's own posts and those they follow
-            allowed_ids = list(following_user_ids) + [request.user.id]
-            posts = Post.objects.filter(author_id__in=allowed_ids).select_related('author', 'ride', 'ride__motorcycle')
-            # If following feed is empty, fall back to recent discover posts so feed is never blank
-            if not posts.exists():
-                posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
+        club_id = request.query_params.get('club_id')
+        if club_id:
+            from apps.clubs.models import Club, ClubMember, ClubPolicy
+            try:
+                club = Club.objects.get(id=club_id)
+                if club.policy == ClubPolicy.INVITE_ONLY:
+                    if not request.user.is_authenticated or not ClubMember.objects.filter(club=club, user=request.user).exists():
+                        return Response({'error': 'You must be a member of this private club to view its feed.'}, status=status.HTTP_403_FORBIDDEN)
+                posts = Post.objects.filter(club=club).select_related('author', 'ride', 'ride__motorcycle')
+            except Exception:
+                posts = Post.objects.none()
         else:
-            posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
+            tab = request.query_params.get('tab', 'following').lower()
+            if tab == 'following' and request.user.is_authenticated:
+                following_user_ids = RiderFollow.objects.filter(follower=request.user).values_list('following_id', flat=True)
+                allowed_ids = list(following_user_ids) + [request.user.id]
+                posts = Post.objects.filter(author_id__in=allowed_ids).select_related('author', 'ride', 'ride__motorcycle')
+                if not posts.exists():
+                    posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
+            else:
+                posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
 
         serializer = PostSerializer(posts[:50], many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -27,7 +37,7 @@ class PostFeedView(views.APIView):
     def post(self, request):
         if not request.user.is_authenticated:
             return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
-        serializer = PostCreateSerializer(data=request.data)
+        serializer = PostCreateSerializer(data=request.data, context={'request': request})
         if serializer.is_valid():
             post = serializer.save(author=request.user)
             out = PostSerializer(post, context={'request': request}).data

@@ -1,5 +1,7 @@
 package com.ryda.app.ui.navigation
 
+import com.google.firebase.analytics.FirebaseAnalytics
+import android.os.Bundle
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -135,6 +137,31 @@ fun AppNavigation() {
     val trackingState by RideTrackingService.trackingState.collectAsState()
 
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
+    val firebaseAnalytics = remember {
+        FirebaseAnalytics.getInstance(context)
+    }
+
+    LaunchedEffect(dest, currentTab) {
+        val screenName = when (dest) {
+            AppDest.MAIN -> currentTab.name.lowercase()
+            else -> dest.name.lowercase()
+        }
+
+        if (dest != AppDest.LOADING) {
+            val params = Bundle().apply {
+                putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName)
+                putString(
+                    FirebaseAnalytics.Param.SCREEN_CLASS,
+                    "AppNavigation"
+                )
+            }
+
+            firebaseAnalytics.logEvent(
+                FirebaseAnalytics.Event.SCREEN_VIEW,
+                params
+            )
+        }
+    }
     var selectedRideId by remember { mutableStateOf<String?>(null) }
     var showShareStudio by remember { mutableStateOf(false) }
     var isHudOpen by remember { mutableStateOf(false) }
@@ -220,6 +247,7 @@ fun AppNavigation() {
     var activeGroupMapSession by remember { mutableStateOf<com.ryda.app.core.models.ClubRideSession?>(null) }
     var showCreateClubRide by remember { mutableStateOf(false) }
     var showClubRideAdmin by remember { mutableStateOf(false) }
+    var showClubGroupInfo by remember { mutableStateOf(false) }
 
     // Permission launcher used in main app (for starting ride without explainer)
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -307,6 +335,8 @@ fun AppNavigation() {
                     scope.launch {
                         tokenDataStore.setOnboardingDone(true)
                         repository.restoreAccountDataFromCloud()
+                        firebaseAnalytics.logEvent("onboarding_completed", null)
+
                         currentTab = NavTab.HOME
                         dest = AppDest.MAIN
                     }
@@ -360,7 +390,10 @@ fun AppNavigation() {
         AppDest.LOGIN -> {
             LoginScreen(
                 authRepository = authRepository,
-                onLoginSuccess = { handleAuthSuccess() },
+                onLoginSuccess = {
+                    firebaseAnalytics.logEvent("login_completed", null)
+                    handleAuthSuccess()
+                },
                 onNavigateToRegister = { dest = AppDest.REGISTER },
                 onSkipOffline = { dest = AppDest.MAIN }
             )
@@ -369,7 +402,10 @@ fun AppNavigation() {
         AppDest.REGISTER -> {
             RegisterScreen(
                 authRepository = authRepository,
-                onRegisterSuccess = { handleAuthSuccess() },
+                onRegisterSuccess = {
+                    firebaseAnalytics.logEvent("signup_completed", null)
+                    handleAuthSuccess()
+                },
                 onNavigateBack = { dest = AppDest.LOGIN }
             )
         }
@@ -428,7 +464,10 @@ fun AppNavigation() {
                                 } else {
                                     currentTab = tab
                                     // Reset club detail when switching away from CLUBS
-                                    if (tab != NavTab.CLUBS) selectedClub = null
+                                    if (tab != NavTab.CLUBS) {
+                                        selectedClub = null
+                                        showClubGroupInfo = false
+                                    }
                                 }
                             }
                         )
@@ -770,6 +809,7 @@ fun AppNavigation() {
                                                 repository = repository,
                                                 onBackClick = { showCreateClubRide = false },
                                                 onCreated = { created ->
+                                                    firebaseAnalytics.logEvent("club_ride_session_created", null)
                                                     showCreateClubRide = false
                                                     selectedClubRideSessionId = created.id
                                                 }
@@ -835,6 +875,17 @@ fun AppNavigation() {
                                                 onOpenGroupMap = { s -> activeGroupMapSession = s }
                                             )
                                         }
+                                        activeClub != null && showClubGroupInfo -> {
+                                            ClubGroupInfoScreen(
+                                                club = activeClub,
+                                                repository = repository,
+                                                onBackClick = { showClubGroupInfo = false },
+                                                onLeaveClub = {
+                                                    showClubGroupInfo = false
+                                                    selectedClub = null
+                                                }
+                                            )
+                                        }
                                         activeClub != null -> {
                                             ClubDetailScreen(
                                                 club = activeClub,
@@ -844,6 +895,11 @@ fun AppNavigation() {
                                                     selectedClubRideSessionId = null
                                                     showCreateClubRide = false
                                                     showClubRideAdmin = false
+                                                    showClubGroupInfo = false
+                                                },
+                                                onOpenGroupInfo = { refreshedClub ->
+                                                    selectedClub = refreshedClub
+                                                    showClubGroupInfo = true
                                                 },
                                                 onOpenClubRide = { refreshedClub, session ->
                                                     selectedClub = refreshedClub

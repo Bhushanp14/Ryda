@@ -13,6 +13,7 @@ class ClubPolicy(models.TextChoices):
 
 class ClubRole(models.TextChoices):
     LEADER = 'LEADER', 'Leader'
+    CO_LEADER = 'CO_LEADER', 'Co-Leader'
     MEMBER = 'MEMBER', 'Member'
 
 
@@ -328,3 +329,30 @@ class ClubRideSosEvent(models.Model):
 
     def __str__(self):
         return f"SOS by {self.rider.username} in {self.session.title} [{self.status}]"
+
+
+class ClubInvitation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    club = models.ForeignKey(Club, on_delete=models.CASCADE, related_name='invitations')
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_club_invitations')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        app_label = 'clubs'
+        ordering = ['-created_at']
+
+    @staticmethod
+    def hash_token(raw_token: str) -> str:
+        import hashlib
+        return hashlib.sha256(raw_token.strip().encode('utf-8')).hexdigest()
+
+    def is_valid(self):
+        from django.utils import timezone
+        return self.revoked_at is None and self.expires_at > timezone.now()
+
+    def __str__(self):
+        return f"Invite for {self.club.name} by {self.created_by.username} ({self.id})"
+        return f"Invite for {self.club.name} by {self.created_by.username} ({self.token})"

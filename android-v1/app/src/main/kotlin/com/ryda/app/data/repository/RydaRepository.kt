@@ -1036,11 +1036,11 @@ class RydaRepository private constructor(private val context: Context) {
     }
 
     // ── Phase 5: Community Foundation ──────────────────────────────────────────
-    suspend fun getCommunityFeed(tab: String = "following"): List<CommunityPost> {
+    suspend fun getCommunityFeed(tab: String = "following", clubId: String? = null): List<CommunityPost> {
         val remote = try {
             val tokenDs = TokenDataStore.getInstance(context)
             val api = RetrofitBuilder.getService(tokenDs)
-            val res = api.getCommunityFeed(tab)
+            val res = api.getCommunityFeed(tab = tab, clubId = clubId)
             if (res.isSuccessful && res.body() != null) res.body() else null
         } catch (_: Exception) {
             null
@@ -1205,6 +1205,24 @@ class RydaRepository private constructor(private val context: Context) {
         )
     }
 
+    suspend fun getClubEvents(clubId: String): Result<List<RidingEvent>> {
+        return try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.getClubEvents(clubId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Network error. Please check your connection."))
+        }
+    }
+
     suspend fun getExploreEvents(): List<RidingEvent> {
         val remote = try {
             val tokenDs = TokenDataStore.getInstance(context)
@@ -1270,6 +1288,165 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
+    suspend fun createClubInvite(clubId: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext null
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.createClubInvite(clubId)
+            if (res.isSuccessful && res.body() != null) {
+                res.body()!!["invite_url"] ?: res.body()!!["token"]
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun acceptClubInvite(token: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext Result.failure(IllegalStateException("Please sign in to join clubs."))
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.acceptClubInvite(token.trim())
+            if (res.isSuccessful && res.body() != null) {
+                val clubId = res.body()!!["club_id"]
+                if (!clubId.isNullOrBlank()) {
+                    val refreshed = getClubDetail(clubId)
+                    if (refreshed != null) {
+                        db.insertClub(refreshed.copy(isMember = true))
+                    }
+                }
+                Result.success(true)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to accept club invitation."))
+        }
+    }
+
+    suspend fun revokeClubInvite(clubId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext false
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.revokeClubInvite(clubId)
+            res.isSuccessful
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getAllCompletedRides(): List<Ride> = db.getAllCompletedRides()
+
+    suspend fun getClubMembers(clubId: String): Result<List<ClubMemberItem>> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.getClubMembers(clubId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to fetch club members."))
+        }
+    }
+
+    suspend fun updateClubMemberRole(clubId: String, userId: Int, role: String): Result<ClubMemberItem> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.updateClubMemberRole(clubId, userId, mapOf("role" to role))
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to update member role."))
+        }
+    }
+
+    suspend fun removeClubMember(clubId: String, userId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.removeClubMember(clubId, userId)
+            if (res.isSuccessful) {
+                Result.success(true)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to remove member from club."))
+        }
+    }
+
+    suspend fun transferClubLeadership(clubId: String, targetUserId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.transferClubLeadership(clubId, mapOf("target_user_id" to targetUserId))
+            if (res.isSuccessful) {
+                getClubDetail(clubId)
+                Result.success(true)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to transfer leadership."))
+        }
+    }
+
+    suspend fun updateClubCover(clubId: String, bannerUrl: String): Result<Club> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.updateClubDetails(clubId, mapOf("banner_url" to bannerUrl))
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                db.insertClub(body)
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to update club cover image."))
+        }
+    }
+
+    suspend fun deleteClub(clubId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.deleteClub(clubId)
+            if (res.isSuccessful) {
+                db.deleteClub(clubId)
+                Result.success(true)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to delete club."))
+        }
+    }
+
     suspend fun createRallyEvent(event: RidingEvent): RidingEvent {
         db.insertRallyEvent(event)
         return event
@@ -1279,20 +1456,8 @@ class RydaRepository private constructor(private val context: Context) {
 
     private fun <T> parseApiError(response: retrofit2.Response<T>): String {
         val raw = try { response.errorBody()?.string() } catch (_: Exception) { null }
-        if (!raw.isNullOrBlank()) {
-            try {
-                val jsonObj = org.json.JSONObject(raw)
-                if (jsonObj.has("detail")) return jsonObj.getString("detail")
-                val keys = jsonObj.keys()
-                if (keys.hasNext()) {
-                    val firstKey = keys.next()
-                    return "$firstKey: ${jsonObj.optString(firstKey)}"
-                }
-            } catch (_: Exception) {
-                return raw.take(200)
-            }
-        }
-        return "Request failed (HTTP ${response.code()})"
+        val contentType = response.headers().get("Content-Type")
+        return parseApiErrorString(raw, contentType, response.code())
     }
 
     private suspend fun <T> executeClubRideCall(
@@ -1694,4 +1859,46 @@ class RydaRepository private constructor(private val context: Context) {
             false
         }
     }
+}
+
+fun parseApiErrorString(errorBodyString: String?, contentType: String?, code: Int): String {
+    val raw = errorBodyString
+    if (!raw.isNullOrBlank()) {
+        val trimmed = raw.trim()
+        if (contentType?.contains("text/html", ignoreCase = true) == true ||
+            contentType?.contains("text/plain", ignoreCase = true) == true ||
+            trimmed.startsWith("<", ignoreCase = true) ||
+            trimmed.startsWith("<!doctype", ignoreCase = true) ||
+            trimmed.contains("<html", ignoreCase = true)) {
+            return "Request failed (HTTP $code)"
+        }
+        if (trimmed.contains("\"detail\"")) {
+            val idx = trimmed.indexOf("\"detail\"")
+            val colonIdx = trimmed.indexOf(':', idx)
+            if (colonIdx != -1) {
+                val firstQuote = trimmed.indexOf('"', colonIdx)
+                if (firstQuote != -1) {
+                    val secondQuote = trimmed.indexOf('"', firstQuote + 1)
+                    if (secondQuote != -1) {
+                        return trimmed.substring(firstQuote + 1, secondQuote)
+                    }
+                }
+            }
+        }
+        try {
+            val jsonObj = org.json.JSONObject(trimmed)
+            if (jsonObj.has("detail")) return jsonObj.getString("detail")
+            val keys = jsonObj.keys()
+            if (keys.hasNext()) {
+                val firstKey = keys.next()
+                return "$firstKey: ${jsonObj.optString(firstKey)}"
+            }
+        } catch (_: Exception) {
+            if (trimmed.length > 200 || trimmed.contains("<html", ignoreCase = true)) {
+                return "Request failed (HTTP $code)"
+            }
+            return trimmed.take(200)
+        }
+    }
+    return "Request failed (HTTP $code)"
 }

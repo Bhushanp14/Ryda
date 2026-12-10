@@ -1,19 +1,19 @@
 package com.ryda.app.ui.screens
 
+import android.app.Activity
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,22 +22,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.ryda.app.R
 import com.ryda.app.core.models.Club
 import com.ryda.app.core.models.ClubRideSession
 import com.ryda.app.core.models.CommunityPost
+import com.ryda.app.core.models.PostCreateRequest
+import com.ryda.app.core.models.Ride
 import com.ryda.app.data.repository.RydaRepository
 import com.ryda.app.ui.theme.*
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClubDetailScreen(
     club: Club,
     repository: RydaRepository,
     onBackClick: () -> Unit,
+    onOpenGroupInfo: (Club) -> Unit = {},
     onOpenClubRide: (Club, ClubRideSession) -> Unit = { _, _ -> },
     onCreateClubRide: (Club) -> Unit = {}
 ) {
@@ -46,13 +55,19 @@ fun ClubDetailScreen(
     var currentClub by remember { mutableStateOf(club) }
     var clubPosts by remember { mutableStateOf<List<CommunityPost>>(emptyList()) }
     var isLoadingFeed by remember { mutableStateOf(false) }
-    var showMoreInfoDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Feed (Default), 1 = Events, 2 = Club Rides
     var clubEvents by remember { mutableStateOf<List<com.ryda.app.core.models.RidingEvent>>(emptyList()) }
+    var isLoadingClubEvents by remember { mutableStateOf(false) }
+    var clubEventsError by remember { mutableStateOf<String?>(null) }
     var upcomingClubRides by remember { mutableStateOf<List<ClubRideSession>>(emptyList()) }
     var previousClubRides by remember { mutableStateOf<List<ClubRideSession>>(emptyList()) }
     var isLoadingClubRides by remember { mutableStateOf(false) }
     var clubRidesError by remember { mutableStateOf<String?>(null) }
+    var isGeneratingInvite by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    var showCreatePostSheet by remember { mutableStateOf(false) }
+    var completedRidesForPost by remember { mutableStateOf<List<Ride>>(emptyList()) }
 
     LaunchedEffect(club.id) {
         repository.getClubDetail(club.id)?.let { refreshed ->
@@ -60,7 +75,7 @@ fun ClubDetailScreen(
         }
         isLoadingFeed = true
         try {
-            val feed = repository.getCommunityFeed("discover")
+            val feed = repository.getCommunityFeed("discover", clubId = club.id)
             clubPosts = feed.filter { post ->
                 post.clubId == club.id
             }
@@ -69,13 +84,16 @@ fun ClubDetailScreen(
         } finally {
             isLoadingFeed = false
         }
-        try {
-            val allEvents = repository.getExploreEvents()
-            // Strictly match ONLY events belonging to this specific club
-            clubEvents = allEvents.filter { it.clubId == club.id }
-        } catch (_: Exception) {
-            clubEvents = emptyList()
-        }
+        isLoadingClubEvents = true
+        clubEventsError = null
+        repository.getClubEvents(club.id)
+            .onSuccess { events ->
+                clubEvents = events
+            }
+            .onFailure { err ->
+                clubEventsError = err.message
+            }
+        isLoadingClubEvents = false
         isLoadingClubRides = true
         clubRidesError = null
         repository.getClubRides(club.id, section = "upcoming")
@@ -104,14 +122,41 @@ fun ClubDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(SurfaceElevated, AsphaltBlack)
-                    )
-                )
+                .height(170.dp)
         ) {
-            // Back & More Info Controls
+            // Club Banner Cover or Default Fallback
+            if (currentClub.bannerUrl.isNotBlank()) {
+                AsyncImage(
+                    model = currentClub.bannerUrl,
+                    contentDescription = "Club Banner",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_default_club_cover),
+                    contentDescription = "Default Club Cover",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Dark Gradient Scrim Overlay for controls contrast
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.65f),
+                                Color.Transparent,
+                                AsphaltBlack.copy(alpha = 0.9f)
+                            )
+                        )
+                    )
+            )
+
+            // Back Button & 3-Dot Overflow Menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -127,20 +172,89 @@ fun ClubDetailScreen(
                         .clickable { onBackClick() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White
+                    )
                 }
 
-                TextButton(
-                    onClick = { showMoreInfoDialog = true },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                ) {
-                    Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("More Info", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                // Three-Dot Overflow Menu
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.6f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More Options",
+                            tint = Color.White
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        modifier = Modifier.background(CarbonDark)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Group Info", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Info, contentDescription = null, tint = MotoOrange)
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenGroupInfo(currentClub)
+                            }
+                        )
+
+                        if (currentClub.myRole == "LEADER" || currentClub.myRole == "CO_LEADER") {
+                            DropdownMenuItem(
+                                text = { Text("Invite Member", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = {
+                                    if (isGeneratingInvite) {
+                                        CircularProgressIndicator(color = MotoOrange, modifier = Modifier.size(16.dp))
+                                    } else {
+                                        Icon(Icons.Default.Share, contentDescription = null, tint = MotoOrange)
+                                    }
+                                },
+                                enabled = !isGeneratingInvite,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    coroutineScope.launch {
+                                        isGeneratingInvite = true
+                                        val inviteUrl = repository.createClubInvite(currentClub.id)
+                                        isGeneratingInvite = false
+                                        if (!inviteUrl.isNullOrBlank()) {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, "Join ${currentClub.name} on RYDA")
+                                                putExtra(Intent.EXTRA_TEXT, "You've been invited to join ${currentClub.name} on RYDA! Open this link in RYDA:\n$inviteUrl")
+                                            }
+                                            val chooser = Intent.createChooser(shareIntent, "Invite Riders to ${currentClub.name}")
+                                            if (context !is Activity) {
+                                                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try {
+                                                context.startActivity(chooser)
+                                            } catch (e: Exception) {
+                                                Toast.makeText(context, "Could not open share sheet: ${e.message}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else {
+                                            Toast.makeText(context, "Failed to create invitation link. Only club leaders can generate links.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
-            // Club Avatar & Join Button
+            // Club Avatar Logo & Join/Leave Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -157,7 +271,16 @@ fun ClubDetailScreen(
                         .border(2.dp, BorderSubtle, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(imageVector = Icons.Default.Groups, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(36.dp))
+                    if (currentClub.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = currentClub.logoUrl,
+                            contentDescription = "Club Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(imageVector = Icons.Default.Groups, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(36.dp))
+                    }
                 }
 
                 Button(
@@ -187,50 +310,17 @@ fun ClubDetailScreen(
             }
         }
 
-        // Club Meta Header
+        // Club Meta Header (Clean Title, Description, Location)
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = currentClub.name, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                if (currentClub.isVerified) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(SurfaceCard)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("Verified Club", color = ForestGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            Text(text = currentClub.name, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             if (currentClub.description.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(text = currentClub.description, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 3-Metric Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CarbonDark)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceAround
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Active Riders", color = TextSecondary, fontSize = 10.sp)
-                    Text("${currentClub.membersCount}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Club Mileage", color = TextSecondary, fontSize = 10.sp)
-                    Text("${currentClub.totalMileageKm.toInt()} KM", color = MotoOrange, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Policy", color = TextSecondary, fontSize = 10.sp)
-                    Text(currentClub.policy, color = ForestGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(imageVector = Icons.Default.Place, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(14.dp))
+                Text(text = currentClub.city.ifBlank { "Mumbai" }, color = TextSecondary, fontSize = 12.sp)
             }
         }
 
@@ -279,64 +369,95 @@ fun ClubDetailScreen(
         Box(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {
             if (selectedTab == 0) {
                 // CLUB ACTIVITY FEED (DEFAULT)
-                if (isLoadingFeed) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MotoOrange)
-                    }
-                } else if (clubPosts.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(imageVector = Icons.Default.RssFeed, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("No club posts or ride stories yet", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text("Share a ride or announcement to start the community feed", color = TextSecondary, fontSize = 12.sp)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (currentClub.isMember) {
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    completedRidesForPost = repository.getAllCompletedRides()
+                                    showCreatePostSheet = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MotoOrange, contentColor = AsphaltBlack)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Post to Club Feed", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(bottom = 20.dp)
-                    ) {
-                        items(clubPosts, key = { it.id }) { post ->
-                            CommunityPostCard(
-                                post = post,
-                                onLikeClick = {
-                                    coroutineScope.launch {
-                                        val res = repository.togglePostLike(post.id)
-                                        if (res != null) {
-                                            clubPosts = clubPosts.map {
-                                                if (it.id == post.id) it.copy(isLiked = res.isLiked, likesCount = res.likesCount) else it
+                    if (isLoadingFeed) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MotoOrange)
+                        }
+                    } else if (clubPosts.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(imageVector = Icons.Default.RssFeed, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("No club posts or ride stories yet", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("Share a ride or announcement to start the community feed", color = TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(bottom = 20.dp)
+                        ) {
+                            items(clubPosts, key = { it.id }) { post ->
+                                CommunityPostCard(
+                                    post = post,
+                                    onLikeClick = {
+                                        coroutineScope.launch {
+                                            val res = repository.togglePostLike(post.id)
+                                            if (res != null) {
+                                                clubPosts = clubPosts.map {
+                                                    if (it.id == post.id) it.copy(isLiked = res.isLiked, likesCount = res.likesCount) else it
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                                onFollowClick = {
-                                    coroutineScope.launch {
-                                        val res = repository.toggleRiderFollow(post.authorId)
-                                        if (res != null) {
-                                            clubPosts = clubPosts.map {
-                                                if (it.authorId == post.authorId) it.copy(isFollowingAuthor = res.isFollowing) else it
+                                    },
+                                    onFollowClick = {
+                                        coroutineScope.launch {
+                                            val res = repository.toggleRiderFollow(post.authorId)
+                                            if (res != null) {
+                                                clubPosts = clubPosts.map {
+                                                    if (it.authorId == post.authorId) it.copy(isFollowingAuthor = res.isFollowing) else it
+                                                }
                                             }
                                         }
+                                    },
+                                    onCommentsClick = {},
+                                    onShareClick = {
+                                        val shareIntent = Intent().apply {
+                                            action = Intent.ACTION_SEND
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
                                     }
-                                },
-                                onCommentsClick = {},
-                                onShareClick = {
-                                    val shareIntent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
             } else if (selectedTab == 1) {
                 // CLUB EVENTS
-                if (clubEvents.isEmpty()) {
+                if (isLoadingClubEvents) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MotoOrange)
+                    }
+                } else if (clubEventsError != null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = CrimsonRed, modifier = Modifier.size(48.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(clubEventsError ?: "Failed to load events", style = Typography.bodyMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else if (clubEvents.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Default.Event, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
@@ -456,7 +577,7 @@ fun ClubDetailScreen(
             } else {
                 // CLUB RIDES (Scheduled & Active Sessions)
                 Column(modifier = Modifier.fillMaxSize()) {
-                    if (currentClub.myRole == "LEADER") {
+                    if (currentClub.myRole == "LEADER" || currentClub.myRole == "CO_LEADER") {
                         Button(
                             onClick = { onCreateClubRide(currentClub) },
                             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -562,82 +683,34 @@ fun ClubDetailScreen(
         }
     }
 
-    // ℹ️ More Info Dialog (About, Members, Statistics, Management)
-    if (showMoreInfoDialog) {
-        AlertDialog(
-            onDismissRequest = { showMoreInfoDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MotoOrange)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(currentClub.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                }
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                ) {
-                    // About Section
-                    Text("ABOUT", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text(currentClub.description.ifEmpty { "No description provided." }, color = TextPrimary, fontSize = 13.sp)
-                    Text("Location: ${currentClub.city}", color = TextSecondary, fontSize = 12.sp)
-                    Text("Joining Policy: ${currentClub.policy}", color = TextSecondary, fontSize = 12.sp)
-
-                    HorizontalDivider(color = BorderSubtle)
-
-                    // Members Section
-                    Text("MEMBERS & LEADERSHIP", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(SurfaceCard), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(16.dp))
-                        }
-                        Column {
-                            Text("Chapter Owner / Admin", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text("Total Active Members: ${currentClub.membersCount}", color = TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-
-                    HorizontalDivider(color = BorderSubtle)
-
-                    // Statistics Section
-                    Text("CLUB STATISTICS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total Mileage:", color = TextSecondary, fontSize = 12.sp)
-                        Text("${currentClub.totalMileageKm.toInt()} KM", color = MotoOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Verification Status:", color = TextSecondary, fontSize = 12.sp)
-                        Text(if (currentClub.isVerified) "Verified Chapter" else "Standard", color = ForestGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    if (currentClub.isMember) {
-                        HorizontalDivider(color = BorderSubtle)
-                        Text("CLUB MANAGEMENT", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        TextButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    repository.toggleClubMembership(currentClub.id)
-                                    showMoreInfoDialog = false
-                                    onBackClick()
-                                }
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = CrimsonRed)
-                        ) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Leave Club", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMoreInfoDialog = false }) {
-                    Text("Close", color = MotoOrange)
-                }
-            },
+    if (showCreatePostSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showCreatePostSheet = false },
             containerColor = CarbonDark
-        )
+        ) {
+            CreatePostSheetContent(
+                completedRides = completedRidesForPost,
+                onPublish = { req ->
+                    coroutineScope.launch {
+                        showCreatePostSheet = false
+                        try {
+                            val reqWithClub = req.copy(clubId = currentClub.id)
+                            val created = repository.createCommunityPost(reqWithClub)
+                            if (created != null) {
+                                isLoadingFeed = true
+                                val feed = repository.getCommunityFeed("discover", clubId = currentClub.id)
+                                clubPosts = feed.filter { it.clubId == currentClub.id || it.authorId == created.authorId }
+                                isLoadingFeed = false
+                                Toast.makeText(context, "Posted to Club Feed!", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(context, e.message ?: "Failed to post to Club Feed", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onCancel = { showCreatePostSheet = false }
+            )
+        }
     }
 }
 

@@ -41,6 +41,18 @@ data class Club(
 )
 
 @Serializable
+data class ClubMemberItem(
+    val id: String,
+    @SerialName("user_id") val userId: Int,
+    val username: String,
+    @SerialName("display_name") val displayName: String = "",
+    @SerialName("avatar_url") val avatarUrl: String = "",
+    val city: String = "",
+    val role: String = "MEMBER",
+    @SerialName("joined_at") val joinedAt: String = ""
+)
+
+@Serializable
 data class ClubJoinResponse(
     @SerialName("club_id") val clubId: String,
     @SerialName("is_member") val isMember: Boolean,

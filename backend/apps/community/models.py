@@ -10,6 +10,7 @@ class PostType(models.TextChoices):
 class Post(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='posts')
+    club = models.ForeignKey('clubs.Club', on_delete=models.CASCADE, null=True, blank=True, related_name='posts')
     ride = models.ForeignKey(Ride, on_delete=models.SET_NULL, null=True, blank=True, related_name='community_posts')
     post_type = models.CharField(max_length=10, choices=PostType.choices, default=PostType.RIDE)
     caption = models.TextField(blank=True, default='')

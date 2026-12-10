@@ -1180,6 +1180,12 @@ class RydaDatabaseHelper private constructor(context: Context) :
         db.insertWithOnConflict("clubs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun deleteClub(clubId: String) {
+        try {
+            writableDatabase.delete("clubs", "id = ?", arrayOf(clubId))
+        } catch (_: Exception) {}
+    }
+
     fun getAllRallyEvents(): List<RidingEvent> {
         val list = mutableListOf<RidingEvent>()
         try {

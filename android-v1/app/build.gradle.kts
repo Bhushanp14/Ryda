@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
   id("com.google.gms.google-services")
+  id("com.google.firebase.crashlytics")
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
@@ -108,6 +109,9 @@ dependencies {
   implementation("androidx.credentials:credentials:1.5.0")
   implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
   implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+  implementation("com.google.firebase:firebase-crashlytics")
+  implementation("com.google.firebase:firebase-analytics")
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)

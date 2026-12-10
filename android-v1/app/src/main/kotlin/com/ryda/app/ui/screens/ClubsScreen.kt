@@ -57,6 +57,10 @@ fun ClubsScreen(
 
     var showLockDialog by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showJoinByInviteDialog by remember { mutableStateOf(false) }
+    var inviteTokenInput by remember { mutableStateOf("") }
+    var joinInviteError by remember { mutableStateOf<String?>(null) }
+    var isAcceptingInvite by remember { mutableStateOf(false) }
     var eligibilityStatus by remember { mutableStateOf<com.ryda.app.core.network.ClubEligibilityResponse?>(null) }
     var eligibilityErrorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -112,30 +116,41 @@ fun ClubsScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = {
-                        viewModel.checkEligibility(
-                            onEligible = { showCreateDialog = true },
-                            onIneligible = { status ->
-                                eligibilityStatus = status
-                                showLockDialog = true
-                            },
-                            onError = {
-                                eligibilityErrorMessage = "Couldn't connect to RYDA. Check your internet connection and try again."
-                            }
-                        )
-                    },
-                    enabled = !viewModel.isCheckingEligibility
-                ) {
-                    if (viewModel.isCheckingEligibility) {
-                        CircularProgressIndicator(color = MotoOrange, modifier = Modifier.size(22.dp))
-                    } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showJoinByInviteDialog = true }) {
                         Icon(
-                            imageVector = Icons.Default.AddCircle,
-                            contentDescription = "Create Club",
-                            tint = MotoOrange,
-                            modifier = Modifier.size(28.dp)
+                            imageVector = Icons.Default.VpnKey,
+                            contentDescription = "Join via Invite Link / Code",
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(24.dp)
                         )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            viewModel.checkEligibility(
+                                onEligible = { showCreateDialog = true },
+                                onIneligible = { status ->
+                                    eligibilityStatus = status
+                                    showLockDialog = true
+                                },
+                                onError = {
+                                    eligibilityErrorMessage = "Couldn't connect to RYDA. Check your internet connection and try again."
+                                }
+                            )
+                        },
+                        enabled = !viewModel.isCheckingEligibility
+                    ) {
+                        if (viewModel.isCheckingEligibility) {
+                            CircularProgressIndicator(color = MotoOrange, modifier = Modifier.size(22.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AddCircle,
+                                contentDescription = "Create Club",
+                                tint = MotoOrange,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -511,6 +526,79 @@ fun ClubsScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showCreateDialog = false }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                },
+                containerColor = CarbonDark
+            )
+        }
+
+        if (showJoinByInviteDialog) {
+            AlertDialog(
+                onDismissRequest = { showJoinByInviteDialog = false },
+                title = { Text("Join Club via Invite Link", color = SafetyAmber, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Paste an invitation token or link received from a club leader to join a private or invite-only club.", color = TextSecondary, fontSize = 12.sp)
+                        OutlinedTextField(
+                            value = inviteTokenInput,
+                            onValueChange = { inviteTokenInput = it; joinInviteError = null },
+                            label = { Text("Invitation Token / Link") },
+                            singleLine = true,
+                            enabled = !isAcceptingInvite,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = SafetyAmber,
+                                unfocusedBorderColor = BorderSubtle,
+                                focusedLabelColor = SafetyAmber,
+                                unfocusedLabelColor = TextSecondary,
+                                cursorColor = SafetyAmber
+                            )
+                        )
+                        joinInviteError?.let {
+                            Text(it, color = CrimsonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val tokenStr = com.ryda.app.core.utils.ClubInviteParser.parseToken(inviteTokenInput)
+                            if (tokenStr.isBlank()) {
+                                joinInviteError = "Please enter an invitation token or link."
+                                return@Button
+                            }
+                            isAcceptingInvite = true
+                            joinInviteError = null
+                            coroutineScope.launch {
+                                val res = repository.acceptClubInvite(tokenStr)
+                                isAcceptingInvite = false
+                                if (res.isSuccess) {
+                                    showJoinByInviteDialog = false
+                                    inviteTokenInput = ""
+                                    refresh()
+                                } else {
+                                    joinInviteError = res.exceptionOrNull()?.message ?: "Failed to join club with invitation link."
+                                }
+                            }
+                        },
+                        enabled = !isAcceptingInvite,
+                        colors = ButtonDefaults.buttonColors(containerColor = SafetyAmber, contentColor = AsphaltBlack)
+                    ) {
+                        if (isAcceptingInvite) {
+                            CircularProgressIndicator(color = AsphaltBlack, modifier = Modifier.size(16.dp))
+                        } else {
+                            Text("Join Club", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showJoinByInviteDialog = false },
+                        enabled = !isAcceptingInvite
+                    ) {
                         Text("Cancel", color = TextSecondary)
                     }
                 },

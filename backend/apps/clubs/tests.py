@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 from rest_framework import status
 from apps.clubs.models import (
     Club, ClubMember, ClubRole, RidingEvent, EventRsvp,
-    ClubRideSession, ClubRideParticipant, SessionStatus, ParticipantStatus,
+    ClubRideSession, ClubRideParticipant, SessionStatus, ParticipantStatus, ClubInvitation,
 )
 from apps.clubs.management.commands.expire_club_rides import expire_overdue_sessions
 from apps.rides.models import Ride, RideStatus
@@ -721,3 +721,420 @@ class ClubRideRoutePlannerTests(TestCase):
         prev_ids = [r['id'] for r in res_prev.data]
         self.assertIn(str(s_cancelled.id), prev_ids)
         self.assertNotIn(str(s_scheduled.id), prev_ids)
+
+
+class ClubInvitationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.leader = User.objects.create_user(username='invite_leader', email='il@test.com', password='Password123!')
+        self.rider = User.objects.create_user(username='invite_rider', email='ir@test.com', password='Password123!')
+        self.private_club = Club.objects.create(
+            name='Secret Ghats Club',
+            slug='secret-ghats',
+            city='Pune',
+            policy='INVITE_ONLY',
+            created_by=self.leader
+        )
+        ClubMember.objects.create(club=self.private_club, user=self.leader, role='LEADER')
+
+    def test_invite_only_club_blocks_self_join(self):
+        self.client.force_authenticate(user=self.rider)
+        res = self.client.post(f'/api/v1/clubs/{self.private_club.id}/join/')
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('invite-only', res.data['error'])
+
+    def test_leader_create_and_rider_accept_invite(self):
+        # 1. Leader creates invite
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        self.assertEqual(res_inv.status_code, status.HTTP_201_CREATED)
+        raw_token = res_inv.data['token']
+
+        # Verify raw token is NOT stored in plain text in database (token_hash is stored instead)
+        from apps.clubs.models import ClubInvitation
+        import hashlib
+        expected_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+        self.assertTrue(ClubInvitation.objects.filter(token_hash=expected_hash).exists())
+
+        # 2. Rider validates token
+        self.client.force_authenticate(user=self.rider)
+        res_val = self.client.get(f'/api/v1/clubs/invite/{raw_token}/')
+        self.assertEqual(res_val.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_val.data['is_valid'])
+
+        # 3. Rider accepts invite
+        res_acc = self.client.post(f'/api/v1/clubs/invite/{raw_token}/accept/')
+        self.assertEqual(res_acc.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_acc.data['is_member'])
+
+        # Rider is now a member of the private club
+        self.assertTrue(ClubMember.objects.filter(club=self.private_club, user=self.rider).exists())
+
+    def test_revoked_invite_fails(self):
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        token = res_inv.data['token']
+
+        # Leader revokes invite
+        res_rev = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/revoke/')
+        self.assertEqual(res_rev.status_code, status.HTTP_200_OK)
+
+        # Rider attempts to accept revoked invite
+        self.client.force_authenticate(user=self.rider)
+        res_acc = self.client.post(f'/api/v1/clubs/invite/{token}/accept/')
+        self.assertEqual(res_acc.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_private_club_events_and_leaderboard_deny_non_members(self):
+        self.client.force_authenticate(user=self.rider)
+        res_events = self.client.get(f'/api/v1/clubs/{self.private_club.id}/events/')
+        self.assertEqual(res_events.status_code, status.HTTP_403_FORBIDDEN)
+
+        res_board = self.client.get(f'/api/v1/clubs/{self.private_club.id}/leaderboard/')
+        self.assertEqual(res_board.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_explore_events_privacy_and_isolation(self):
+        now = timezone.now()
+        open_club = Club.objects.create(
+            name='Open Riders', slug='open-riders', city='Mumbai', policy='OPEN'
+        )
+        open_event = RidingEvent.objects.create(
+            club=open_club, title='Public Sunday Morning Ride', meeting_point='Bandra',
+            destination='Lonavala', start_time=now + timedelta(days=1), created_by=self.leader
+        )
+        private_event = RidingEvent.objects.create(
+            club=self.private_club, title='Secret Night Ride', meeting_point='Secret Spot',
+            destination='Khandala', start_time=now + timedelta(days=2), created_by=self.leader
+        )
+
+        # 1. Unauthenticated request to ExploreEventsView (global endpoint returns empty list)
+        self.client.force_authenticate(user=None)
+        res_unauth = self.client.get('/api/v1/clubs/events/')
+        self.assertEqual(res_unauth.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_unauth.data, [])
+
+        # 2. Non-member authenticated request to ExploreEventsView (global endpoint returns empty list)
+        self.client.force_authenticate(user=self.rider)
+        res_rider = self.client.get('/api/v1/clubs/events/')
+        self.assertEqual(res_rider.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_rider.data, [])
+
+        # 3. Member authenticated request to ExploreEventsView (global endpoint returns empty list)
+        self.client.force_authenticate(user=self.leader)
+        res_member = self.client.get('/api/v1/clubs/events/')
+        self.assertEqual(res_member.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_member.data, [])
+
+        # 4. Direct retrieval for OPEN club events inside respective club
+        res_open_direct = self.client.get(f'/api/v1/clubs/{open_club.id}/events/')
+        self.assertEqual(res_open_direct.status_code, status.HTTP_200_OK)
+        open_event_ids = [e['id'] for e in res_open_direct.data]
+        self.assertIn(str(open_event.id), open_event_ids)
+
+        # 5. Direct retrieval for INVITE_ONLY club events inside respective club (allowed for members)
+        res_private_direct_member = self.client.get(f'/api/v1/clubs/{self.private_club.id}/events/')
+        self.assertEqual(res_private_direct_member.status_code, status.HTTP_200_OK)
+        private_event_ids = [e['id'] for e in res_private_direct_member.data]
+        self.assertIn(str(private_event.id), private_event_ids)
+
+        # 6. Direct retrieval for INVITE_ONLY club events denied for non-members (403 Forbidden)
+        self.client.force_authenticate(user=self.rider)
+        res_private_direct_nonmember = self.client.get(f'/api/v1/clubs/{self.private_club.id}/events/')
+        self.assertEqual(res_private_direct_nonmember.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_event_rsvp_permission_rules(self):
+        now = timezone.now()
+        private_event = RidingEvent.objects.create(
+            club=self.private_club, title='Private Member Event', meeting_point='A',
+            destination='B', start_time=now + timedelta(days=1), created_by=self.leader
+        )
+
+        # Non-member RSVP attempt blocked with 403
+        self.client.force_authenticate(user=self.rider)
+        res_rsvp = self.client.post(f'/api/v1/clubs/events/{private_event.id}/rsvp/', {'status': 'GOING'})
+        self.assertEqual(res_rsvp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Authorized member RSVP succeeds
+        self.client.force_authenticate(user=self.leader)
+        res_leader_rsvp = self.client.post(f'/api/v1/clubs/events/{private_event.id}/rsvp/', {'status': 'GOING'})
+        self.assertEqual(res_leader_rsvp.status_code, status.HTTP_200_OK)
+
+    def test_non_leader_creation_and_revocation_denial(self):
+        self.client.force_authenticate(user=self.rider)
+        res_create = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        self.assertEqual(res_create.status_code, status.HTTP_403_FORBIDDEN)
+
+        res_revoke = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/revoke/')
+        self.assertEqual(res_revoke.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_expired_and_invalid_invitations(self):
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        token = res_inv.data['token']
+
+        # Force expiry
+        inv = ClubInvitation.objects.get(club=self.private_club)
+        inv.expires_at = timezone.now() - timedelta(days=1)
+        inv.save()
+
+        self.client.force_authenticate(user=self.rider)
+        res_val = self.client.get(f'/api/v1/clubs/invite/{token}/')
+        self.assertEqual(res_val.status_code, status.HTTP_400_BAD_REQUEST)
+
+        res_acc = self.client.post(f'/api/v1/clubs/invite/{token}/accept/')
+        self.assertEqual(res_acc.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Invalid token format / non-existent hash
+        res_inv_bad = self.client.get('/api/v1/clubs/invite/nonexistenttoken123456/')
+        self.assertEqual(res_inv_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_creator_demotion_removes_invite_privileges(self):
+        # Demote leader to member
+        membership = ClubMember.objects.get(club=self.private_club, user=self.leader)
+        membership.role = 'MEMBER'
+        membership.save()
+
+        self.client.force_authenticate(user=self.leader)
+        res_create = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        self.assertEqual(res_create.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_duplicate_membership_prevention(self):
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        token = res_inv.data['token']
+
+        self.client.force_authenticate(user=self.rider)
+        res_acc1 = self.client.post(f'/api/v1/clubs/invite/{token}/accept/')
+        self.assertEqual(res_acc1.status_code, status.HTTP_200_OK)
+
+        res_acc2 = self.client.post(f'/api/v1/clubs/invite/{token}/accept/')
+        self.assertEqual(res_acc2.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(ClubMember.objects.filter(club=self.private_club, user=self.rider).count(), 1)
+
+    def test_raw_tokens_not_stored_in_database(self):
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        token = res_inv.data['token']
+
+        # Ensure raw token string is not present in token_hash field of any ClubInvitation record
+        for inv in ClubInvitation.objects.all():
+            self.assertNotEqual(inv.token_hash, token)
+
+    def test_validate_response_does_not_echo_token(self):
+        self.client.force_authenticate(user=self.leader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.private_club.id}/invite/')
+        token = res_inv.data['token']
+
+        self.client.force_authenticate(user=self.rider)
+        res_val = self.client.get(f'/api/v1/clubs/invite/{token}/')
+        self.assertEqual(res_val.status_code, status.HTTP_200_OK)
+        self.assertNotIn('token', res_val.data)
+
+
+class ClubRolePhase2Tests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.leader = User.objects.create_user(username='phase2_leader', email='p2l@test.com', password='Password123!')
+        self.coleader = User.objects.create_user(username='phase2_coleader', email='p2c@test.com', password='Password123!')
+        self.member = User.objects.create_user(username='phase2_member', email='p2m@test.com', password='Password123!')
+        self.outsider = User.objects.create_user(username='phase2_outsider', email='p2o@test.com', password='Password123!')
+
+        self.club = Club.objects.create(
+            name='Alpha Chapter',
+            slug='alpha-chapter',
+            city='Mumbai',
+            policy='OPEN',
+            created_by=self.leader
+        )
+        ClubMember.objects.create(club=self.club, user=self.leader, role='LEADER')
+        ClubMember.objects.create(club=self.club, user=self.coleader, role='CO_LEADER')
+        ClubMember.objects.create(club=self.club, user=self.member, role='MEMBER')
+
+    def test_creator_automatically_becomes_leader(self):
+        from apps.rides.models import Ride, RideStatus
+        for _ in range(5):
+            Ride.objects.create(rider=self.outsider, status=RideStatus.COMPLETED, total_distance_meters=10000, start_time=timezone.now())
+        from apps.community.models import Post
+        Post.objects.create(author=self.outsider, post_type='RIDE', caption='Ride post')
+
+        self.client.force_authenticate(user=self.outsider)
+        res = self.client.post('/api/v1/clubs/', {
+            'name': 'New Chapter',
+            'city': 'Pune',
+            'description': 'Test description'
+        })
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        new_club_id = res.data['id']
+
+        # Verify creator is assigned LEADER role
+        membership = ClubMember.objects.get(club_id=new_club_id, user=self.outsider)
+        self.assertEqual(membership.role, 'LEADER')
+        self.assertEqual(res.data['my_role'], 'LEADER')
+
+    def test_coleader_invite_creation_and_revocation(self):
+        self.client.force_authenticate(user=self.coleader)
+        res_inv = self.client.post(f'/api/v1/clubs/{self.club.id}/invite/')
+        self.assertEqual(res_inv.status_code, status.HTTP_201_CREATED)
+
+        res_rev = self.client.post(f'/api/v1/clubs/{self.club.id}/invite/revoke/')
+        self.assertEqual(res_rev.status_code, status.HTTP_200_OK)
+
+        # Member denied
+        self.client.force_authenticate(user=self.member)
+        res_member_inv = self.client.post(f'/api/v1/clubs/{self.club.id}/invite/')
+        self.assertEqual(res_member_inv.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_coleader_event_and_ride_creation(self):
+        self.client.force_authenticate(user=self.coleader)
+        now = timezone.now()
+        res_evt = self.client.post(f'/api/v1/clubs/{self.club.id}/events/', {
+            'title': 'CoLeader Night Ride',
+            'meeting_point': 'Gateway',
+            'destination': 'Marine Drive',
+            'start_time': (now + timedelta(days=1)).isoformat()
+        })
+        self.assertEqual(res_evt.status_code, status.HTTP_201_CREATED)
+
+        res_ride = self.client.post(f'/api/v1/clubs/{self.club.id}/rides/', {
+            'title': 'CoLeader Live Session',
+            'meeting_point': 'Bandra',
+            'destination': 'Lonavala',
+            'scheduled_start': (now + timedelta(days=2)).isoformat()
+        })
+        self.assertEqual(res_ride.status_code, status.HTTP_201_CREATED)
+
+        # Member denied
+        self.client.force_authenticate(user=self.member)
+        res_member_evt = self.client.post(f'/api/v1/clubs/{self.club.id}/events/', {
+            'title': 'Member Event',
+            'meeting_point': 'A', 'destination': 'B',
+            'start_time': (now + timedelta(days=1)).isoformat()
+        })
+        self.assertEqual(res_member_evt.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_coleader_role_management_and_demotion_restrictions(self):
+        # Co-leader can promote Member to Co-leader
+        self.client.force_authenticate(user=self.coleader)
+        res_promote = self.client.patch(f'/api/v1/clubs/{self.club.id}/members/{self.member.id}/', {'role': 'CO_LEADER'})
+        self.assertEqual(res_promote.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_promote.data['role'], 'CO_LEADER')
+
+        # Co-leader CANNOT demote another Co-leader
+        res_demote_fail = self.client.patch(f'/api/v1/clubs/{self.club.id}/members/{self.member.id}/', {'role': 'MEMBER'})
+        self.assertEqual(res_demote_fail.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Leader CAN demote Co-leader to Member
+        self.client.force_authenticate(user=self.leader)
+        res_demote_ok = self.client.patch(f'/api/v1/clubs/{self.club.id}/members/{self.member.id}/', {'role': 'MEMBER'})
+        self.assertEqual(res_demote_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_demote_ok.data['role'], 'MEMBER')
+
+    def test_protection_of_leader_from_demotion_or_removal(self):
+        self.client.force_authenticate(user=self.coleader)
+        # Attempt to demote Leader
+        res_demote = self.client.patch(f'/api/v1/clubs/{self.club.id}/members/{self.leader.id}/', {'role': 'MEMBER'})
+        self.assertEqual(res_demote.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Attempt to remove Leader
+        res_remove = self.client.delete(f'/api/v1/clubs/{self.club.id}/members/{self.leader.id}/')
+        self.assertEqual(res_remove.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_leadership_transfer_flow(self):
+        self.client.force_authenticate(user=self.leader)
+        res_transfer = self.client.post(f'/api/v1/clubs/{self.club.id}/transfer-leadership/', {'target_user_id': self.coleader.id})
+        self.assertEqual(res_transfer.status_code, status.HTTP_200_OK)
+
+        # Verify exact 1 Leader exists
+        leaders = ClubMember.objects.filter(club=self.club, role='LEADER')
+        self.assertEqual(leaders.count(), 1)
+        self.assertEqual(leaders.first().user, self.coleader)
+
+        # Former leader is now CO_LEADER
+        former_leader = ClubMember.objects.get(club=self.club, user=self.leader)
+        self.assertEqual(former_leader.role, 'CO_LEADER')
+
+    def test_club_deletion_restrictions(self):
+        # Leader attempts deletion with active members -> Denied
+        self.client.force_authenticate(user=self.leader)
+        res_del_fail = self.client.delete(f'/api/v1/clubs/{self.club.id}/')
+        self.assertEqual(res_del_fail.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Co-leader attempts deletion -> Denied
+        self.client.force_authenticate(user=self.coleader)
+        res_coleader_del = self.client.delete(f'/api/v1/clubs/{self.club.id}/')
+        self.assertEqual(res_coleader_del.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Remove members so sole leader remains
+        ClubMember.objects.filter(club=self.club).exclude(user=self.leader).delete()
+
+        # Sole leader deletes club -> Success
+        self.client.force_authenticate(user=self.leader)
+        res_del_ok = self.client.delete(f'/api/v1/clubs/{self.club.id}/')
+        self.assertEqual(res_del_ok.status_code, status.HTTP_200_OK)
+        self.assertFalse(Club.objects.filter(id=self.club.id).exists())
+
+    def test_leader_leave_restrictions_and_transfer_flow(self):
+        # Leader attempts leave with active members -> Denied
+        self.client.force_authenticate(user=self.leader)
+        res_leave_fail = self.client.post(f'/api/v1/clubs/{self.club.id}/join/')
+        self.assertEqual(res_leave_fail.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Transfer leadership first
+        self.client.post(f'/api/v1/clubs/{self.club.id}/transfer-leadership/', {'target_user_id': self.coleader.id})
+
+        # Former leader (now CO_LEADER) leaves -> Success
+        res_leave_ok = self.client.post(f'/api/v1/clubs/{self.club.id}/join/')
+        self.assertEqual(res_leave_ok.status_code, status.HTTP_200_OK)
+        self.assertFalse(ClubMember.objects.filter(club=self.club, user=self.leader).exists())
+
+    def test_cover_image_patch_permissions(self):
+        self.client.force_authenticate(user=self.coleader)
+        res_patch = self.client.patch(f'/api/v1/clubs/{self.club.id}/', {'banner_url': 'https://example.com/banner.jpg'})
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_patch.data['banner_url'], 'https://example.com/banner.jpg')
+
+        # Member denied
+        self.client.force_authenticate(user=self.member)
+        res_member_patch = self.client.patch(f'/api/v1/clubs/{self.club.id}/', {'banner_url': 'https://example.com/hack.jpg'})
+        self.assertEqual(res_member_patch.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_club_feed_sharing_permissions_for_all_member_roles(self):
+        # 1. Member posting to club feed -> Success
+        self.client.force_authenticate(user=self.member)
+        res_member_post = self.client.post('/api/v1/community/feed/', {
+            'caption': 'Member ride story',
+            'post_type': 'THOUGHT',
+            'club_id': str(self.club.id)
+        })
+        self.assertEqual(res_member_post.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_member_post.data['club_id'], str(self.club.id))
+
+        # 2. Co-leader posting to club feed -> Success
+        self.client.force_authenticate(user=self.coleader)
+        res_coleader_post = self.client.post('/api/v1/community/feed/', {
+            'caption': 'Co-leader ride story',
+            'post_type': 'THOUGHT',
+            'club_id': str(self.club.id)
+        })
+        self.assertEqual(res_coleader_post.status_code, status.HTTP_201_CREATED)
+
+        # 3. Leader posting to club feed -> Success
+        self.client.force_authenticate(user=self.leader)
+        res_leader_post = self.client.post('/api/v1/community/feed/', {
+            'caption': 'Leader announcement',
+            'post_type': 'THOUGHT',
+            'club_id': str(self.club.id)
+        })
+        self.assertEqual(res_leader_post.status_code, status.HTTP_201_CREATED)
+
+        # 4. Outsider (non-member) attempting to post to club feed -> Denied
+        self.client.force_authenticate(user=self.outsider)
+        res_outsider_post = self.client.post('/api/v1/community/feed/', {
+            'caption': 'Outsider spam',
+            'post_type': 'THOUGHT',
+            'club_id': str(self.club.id)
+        })
+        self.assertEqual(res_outsider_post.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('club_id', res_outsider_post.data)
+
+

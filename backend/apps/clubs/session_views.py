@@ -27,7 +27,7 @@ from apps.notifications.models import Notification, NotificationType
 from apps.rides.models import Ride, RideStatus
 from .management.commands.expire_club_rides import expire_overdue_sessions
 from .models import (
-    Club, ClubMember, ClubRideParticipant, ClubRideSession,
+    Club, ClubMember, ClubPolicy, ClubRideParticipant, ClubRideSession,
     ParticipantStatus, SessionStatus,
 )
 from .session_serializers import (
@@ -51,12 +51,12 @@ def _get_membership(club, user):
 
 def _require_leader(club, user):
     """
-    Raises PermissionError string if user is not LEADER.
+    Raises PermissionError string if user is not LEADER or CO_LEADER.
     Returns the ClubMember instance on success.
     """
     membership = _get_membership(club, user)
-    if not membership or membership.role != 'LEADER':
-        raise PermissionError("Only club leaders can perform this action.")
+    if not membership or membership.role not in ['LEADER', 'CO_LEADER']:
+        raise PermissionError("Only club leaders or co-leaders can perform this action.")
     return membership
 
 
@@ -129,6 +129,12 @@ class ClubRideSessionListCreateView(views.APIView):
 
     def get(self, request, club_id):
         club = _get_club_or_404(club_id)
+        if club.policy == ClubPolicy.INVITE_ONLY:
+            if not request.user.is_authenticated or not _get_membership(club, request.user):
+                return Response(
+                    {'error': 'You must be a member of this private club to view ride sessions.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
         expire_overdue_sessions()
         qs = ClubRideSession.objects.filter(club=club)
 
@@ -181,6 +187,12 @@ class ClubRideSessionDetailView(views.APIView):
 
     def get(self, request, club_id, session_id):
         club = _get_club_or_404(club_id)
+        if club.policy == ClubPolicy.INVITE_ONLY:
+            if not request.user.is_authenticated or not _get_membership(club, request.user):
+                return Response(
+                    {'error': 'You must be a member of this private club to view ride sessions.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
         expire_overdue_sessions()
         session = _get_session_or_404(club, session_id)
         serializer = ClubRideSessionDetailSerializer(session, context={'request': request})
