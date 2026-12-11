@@ -80,7 +80,7 @@ fun ClubGroupInfoScreen(
     }
 
     LaunchedEffect(currentClub.id) {
-        repository.getClubDetail(currentClub.id)?.let { refreshed ->
+        repository.getClubDetail(currentClub.id).getOrNull()?.let { refreshed ->
             currentClub = refreshed
         }
         refreshMembers()
@@ -739,7 +739,7 @@ fun ClubGroupInfoScreen(
                             val res = repository.transferClubLeadership(currentClub.id, target.userId)
                             if (res.isSuccess) {
                                 Toast.makeText(context, "Leadership transferred successfully!", Toast.LENGTH_SHORT).show()
-                                repository.getClubDetail(currentClub.id)?.let { currentClub = it }
+                                repository.getClubDetail(currentClub.id).getOrNull()?.let { currentClub = it }
                                 refreshMembers()
                             } else {
                                 Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to transfer leadership", Toast.LENGTH_SHORT).show()
@@ -778,10 +778,12 @@ fun ClubGroupInfoScreen(
                         onClick = {
                             showLeaveClubDialog = false
                             coroutineScope.launch {
-                                val res = repository.toggleClubMembership(currentClub.id)
-                                if (res != null) {
-                                    onLeaveClub()
-                                }
+                                repository.toggleClubMembership(currentClub.id).fold(
+                                    onSuccess = { onLeaveClub() },
+                                    onFailure = { err ->
+                                        Toast.makeText(context, err.message ?: "Failed to leave chapter", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed)

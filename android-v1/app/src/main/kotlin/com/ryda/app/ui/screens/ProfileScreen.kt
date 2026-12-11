@@ -77,14 +77,14 @@ fun ProfileScreen(
     var editBio by remember(profile) { mutableStateOf(profile.bio) }
     var editAvatarUrl by remember(profile) { mutableStateOf(profile.avatarUrl) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(profile.username) {
         if (repository != null) {
             val res = repository.getAchievements()
             if (res != null) {
                 achievements = res.achievements
             }
             motorcycles = repository.motorcycles.value
-            clubs = repository.getUserClubs()
+            clubs = repository.getUserClubs().getOrDefault(emptyList())
             recentRides = repository.completedRides.value.take(4)
         }
     }

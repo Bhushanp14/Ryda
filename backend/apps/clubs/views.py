@@ -4,6 +4,7 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.html import escape
 from django.contrib.auth.models import User
 from rest_framework import views, generics, permissions, status
 from rest_framework.response import Response
@@ -303,12 +304,53 @@ class ClubInviteValidateView(views.APIView):
     def get(self, request, token):
         token_hash = ClubInvitation.hash_token(token)
         inv = ClubInvitation.objects.filter(token_hash=token_hash).select_related('club', 'created_by').first()
+        is_html = 'text/html' in request.META.get('HTTP_ACCEPT', '')
+
         if not inv or not inv.is_valid():
+            if is_html:
+                from django.http import HttpResponse
+                html = """<!DOCTYPE html>
+<html>
+<head><title>Invalid Invitation - RYDA</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0d0d0d;color:#fff;text-align:center;padding:40px 20px;">
+  <div style="max-width:400px;margin:0 auto;background:#1a1a1a;padding:30px;border-radius:16px;border:1px solid #333;">
+    <h1 style="color:#e53935;font-size:20px;">Invitation Expired or Invalid</h1>
+    <p style="color:#aaa;font-size:14px;line-height:1.5;">This chapter invitation link is invalid, expired, or has been revoked.</p>
+  </div>
+</body>
+</html>"""
+                return HttpResponse(html, status=400, content_type="text/html")
             return Response({'error': 'Invitation link is invalid, expired, or revoked.'}, status=status.HTTP_400_BAD_REQUEST)
 
         is_member = False
         if request.user.is_authenticated:
             is_member = ClubMember.objects.filter(club=inv.club, user=request.user).exists()
+
+        if is_html:
+            from django.http import HttpResponse
+            c_name = escape(inv.club.name)
+            c_city = escape(inv.club.city or 'Mumbai')
+            c_desc = escape(inv.club.description or 'You have been invited to join this motorcycle chapter on RYDA.')
+            html = f"""<!DOCTYPE html>
+<html>
+<head>
+  <title>Join {c_name} on RYDA</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta property="og:title" content="Join {c_name} on RYDA">
+  <meta property="og:description" content="You have been invited to join {c_name} ({c_city}) on RYDA.">
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0d0d0d;color:#fff;text-align:center;padding:40px 20px;">
+  <div style="max-width:420px;margin:0 auto;background:#1a1a1a;padding:32px;border-radius:16px;border:1px solid #333;">
+    <div style="font-size:12px;color:#ff6600;font-weight:bold;letter-spacing:1px;margin-bottom:8px;">CHAPTER INVITATION</div>
+    <h1 style="font-size:24px;margin:0 0 8px 0;color:#fff;">{c_name}</h1>
+    <p style="color:#888;font-size:14px;margin:0 0 20px 0;">📍 {c_city} • {inv.club.members.count()} Members</p>
+    <p style="color:#ccc;font-size:14px;line-height:1.5;margin-bottom:28px;">{c_desc}</p>
+    <a href="https://api.ryda.bhushanparab.com/api/v1/clubs/invite/{token}/" style="display:block;padding:14px;background:#ff6600;color:#000;text-decoration:none;border-radius:10px;font-weight:bold;font-size:15px;margin-bottom:12px;">Open in RYDA App</a>
+    <p style="font-size:12px;color:#666;">Requires the RYDA Android App installed on your mobile device.</p>
+  </div>
+</body>
+</html>"""
+            return HttpResponse(html, status=200, content_type="text/html")
 
         return Response({
             'club_id': str(inv.club.id),

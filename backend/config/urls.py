@@ -3,9 +3,30 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from apps.accounts.views import AccountDeletionWebPageView, BetaSignupView
+from rest_framework import views, permissions
+from rest_framework.response import Response
+
+class AssetLinksView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        asset_links = [
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": "com.ryda.app",
+                    "sha256_cert_fingerprints": [
+                        "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C"
+                    ]
+                }
+            }
+        ]
+        return Response(asset_links, status=200)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('.well-known/assetlinks.json', AssetLinksView.as_view(), name='assetlinks-json'),
     path('privacy/delete-account/', AccountDeletionWebPageView.as_view(), name='privacy-delete-account'),
     path('api/v1/beta-signup/', BetaSignupView.as_view(), name='beta-signup'),
     path('api/beta-signup', BetaSignupView.as_view(), name='beta-signup-alias'),

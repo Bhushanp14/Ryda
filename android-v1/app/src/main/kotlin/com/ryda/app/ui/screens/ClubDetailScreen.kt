@@ -70,7 +70,7 @@ fun ClubDetailScreen(
     var completedRidesForPost by remember { mutableStateOf<List<Ride>>(emptyList()) }
 
     LaunchedEffect(club.id) {
-        repository.getClubDetail(club.id)?.let { refreshed ->
+        repository.getClubDetail(club.id).getOrNull()?.let { refreshed ->
             currentClub = refreshed
         }
         isLoadingFeed = true
@@ -286,13 +286,21 @@ fun ClubDetailScreen(
                 Button(
                     onClick = {
                         coroutineScope.launch {
-                            val res = repository.toggleClubMembership(currentClub.id)
-                            if (res != null) {
-                                currentClub = currentClub.copy(
-                                    isMember = res.isMember,
-                                    membersCount = res.membersCount
-                                )
-                            }
+                            repository.toggleClubMembership(currentClub.id).fold(
+                                onSuccess = { res ->
+                                    currentClub = currentClub.copy(
+                                        isMember = res.isMember,
+                                        membersCount = res.membersCount
+                                    )
+                                },
+                                onFailure = { err ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        err.message ?: "Failed to update membership",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
                         }
                     },
                     colors = ButtonDefaults.buttonColors(

@@ -141,6 +141,9 @@ class AuthRepository(private val context: Context) {
 
     suspend fun logout() {
         try { api.logout() } catch (_: Exception) {}
+        if (com.ryda.app.core.service.LiveLocationService.liveState.value.isActive) {
+            com.ryda.app.core.service.LiveLocationService.stopSharing(context)
+        }
         com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
         dataStore.clearToken()
         com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
@@ -149,11 +152,17 @@ class AuthRepository(private val context: Context) {
     suspend fun deleteAccount(): Boolean {
         return try {
             val response = api.deleteAccount()
+            if (com.ryda.app.core.service.LiveLocationService.liveState.value.isActive) {
+                com.ryda.app.core.service.LiveLocationService.stopSharing(context)
+            }
             com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
             dataStore.clearToken()
             com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()
             response.isSuccessful
         } catch (e: Exception) {
+            if (com.ryda.app.core.service.LiveLocationService.liveState.value.isActive) {
+                com.ryda.app.core.service.LiveLocationService.stopSharing(context)
+            }
             com.ryda.app.core.sync.SyncCoordinator.getInstance(context).cancelSync()
             dataStore.clearToken()
             com.ryda.app.data.repository.RydaRepository.getInstance(context).clearUserDataOnLogout()

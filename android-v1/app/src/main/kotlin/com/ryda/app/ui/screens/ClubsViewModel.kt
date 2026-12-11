@@ -114,11 +114,8 @@ class ClubsViewModel(private val repository: RydaRepository) : ViewModel() {
                             policy = policy
                         )
                         isSubmitting = false
-                        if (newClub != null) {
-                            _clubCreatedEvents.emit(newClub)
-                        } else {
-                            validationError = "Failed to create club. Please check network and try again."
-                        }
+                        resetForm()
+                        _clubCreatedEvents.emit(newClub)
                     } catch (e: CancellationException) {
                         isSubmitting = false
                         throw e
@@ -129,5 +126,14 @@ class ClubsViewModel(private val repository: RydaRepository) : ViewModel() {
                 }
             }
         }
+    }
+
+    fun resetForm() {
+        name = ""
+        city = "Mumbai"
+        description = ""
+        memberLimit = "50"
+        policy = "OPEN"
+        validationError = null
     }
 }

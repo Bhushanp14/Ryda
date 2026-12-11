@@ -718,48 +718,6 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    private suspend fun restoreClubs(api: RydaApiService): ModuleRestoreResult {
-        logRestore("Starting module: Clubs [GET clubs/]")
-        return try {
-            val resp = api.getClubs()
-            if (resp.isSuccessful) {
-                val clubsList = resp.body().orEmpty()
-                var persistedCount = 0
-                clubsList.forEach { club ->
-                    try {
-                        db.insertClub(club)
-                        persistedCount++
-                    } catch (e: Exception) {
-                        logRestoreError("Failed persisting club ${club.id}: ${e.message}")
-                    }
-                }
-                logRestore("Clubs successfully restored: ${clubsList.size} retrieved, $persistedCount persisted.")
-                ModuleRestoreResult(
-                    moduleName = "Clubs",
-                    isSuccess = true,
-                    recordsRetrieved = clubsList.size,
-                    recordsPersisted = persistedCount
-                )
-            } else {
-                val err = "HTTP ${resp.code()} - ${resp.errorBody()?.string()?.take(100)}"
-                logRestoreError("Clubs restore failed: $err")
-                ModuleRestoreResult(
-                    moduleName = "Clubs",
-                    isSuccess = false,
-                    failureReason = err
-                )
-            }
-        } catch (e: Exception) {
-            val err = "${e.javaClass.simpleName}: ${e.message}"
-            logRestoreError("Clubs restore exception: $err", e)
-            ModuleRestoreResult(
-                moduleName = "Clubs",
-                isSuccess = false,
-                failureReason = err
-            )
-        }
-    }
-
     suspend fun restoreAccountDataFromCloud(failedModulesOnly: Boolean = false) = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         logRestore("========== RESTORATION STARTED (retryFailedOnly=$failedModulesOnly) ==========")
@@ -831,16 +789,6 @@ class RydaRepository private constructor(private val context: Context) {
                 val err = "${e.javaClass.simpleName}: ${e.message}"
                 logRestoreError("Achievements module unhandled failure: $err", e)
                 currentResults["Achievements"] = ModuleRestoreResult(moduleName = "Achievements", isSuccess = false, failureReason = err)
-            }
-
-            try {
-                if (!failedModulesOnly || currentResults["Clubs"]?.isSuccess != true) {
-                    currentResults["Clubs"] = restoreClubs(api)
-                }
-            } catch (e: Throwable) {
-                val err = "${e.javaClass.simpleName}: ${e.message}"
-                logRestoreError("Clubs module unhandled failure: $err", e)
-                currentResults["Clubs"] = ModuleRestoreResult(moduleName = "Clubs", isSuccess = false, failureReason = err)
             }
         } finally {
             if (sessionGeneration.get() == expectedGen) {
@@ -1121,53 +1069,50 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    fun getLegacyLocalClubs(): List<Club> {
-        return db.getAllClubs().filter { it.id.startsWith("club_") && it.id != "club_1" && it.id != "club_2" }
-    }
-
-    fun getUserClubs(): List<Club> {
-        return db.getAllClubs().filter { it.isMember }
-    }
-
-    // ── Phase 6: Clubs & Organised Events ──────────────────────────────────────
-    suspend fun getClubs(city: String? = null): List<Club> {
-        val localClubs = db.getAllClubs(city)
-        val remote = try {
+    // ── Phase 6: Clubs & Organised Events (Strictly Cloud-First) ──────────────
+    suspend fun getClubs(city: String? = null): Result<List<Club>> = withContext(Dispatchers.IO) {
+        try {
             val tokenDs = TokenDataStore.getInstance(context)
-            if (tokenDs.isLoggedIn()) {
-                val api = RetrofitBuilder.getService(tokenDs)
-                val res = api.getClubs(city)
-                if (res.isSuccessful && res.body() != null) {
-                    res.body()!!.map { remoteClub ->
-                        val localMatch = localClubs.firstOrNull { it.id == remoteClub.id || it.name.equals(remoteClub.name, true) }
-                        val merged = remoteClub.copy(
-                            isMember = localMatch?.isMember == true || remoteClub.isMember
-                        )
-                        db.insertClub(merged)
-                        merged
-                    }
-                } else null
-            } else null
-        } catch (_: Exception) {
-            null
+            if (!tokenDs.isLoggedIn()) {
+                return@withContext Result.failure(IllegalStateException("Please sign in to view clubs."))
+            }
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.getClubs(city)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to load clubs from server."))
         }
-        return remote ?: localClubs
     }
 
-    suspend fun getClubDetail(clubId: String): Club? {
-        return try {
+    suspend fun getUserClubs(): Result<List<Club>> = getClubs(null).map { list ->
+        list.filter { it.isMember }
+    }
+
+    suspend fun getClubDetail(clubId: String): Result<Club> = withContext(Dispatchers.IO) {
+        try {
             val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) {
+                return@withContext Result.failure(IllegalStateException("Please sign in to view club details."))
+            }
             val api = RetrofitBuilder.getService(tokenDs)
             val res = api.getClubDetail(clubId)
-            if (res.isSuccessful && res.body() != null) {
-                val remoteClub = res.body()!!
-                db.insertClub(remoteClub)
-                remoteClub
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
             } else {
-                null
+                Result.failure(RuntimeException(parseApiError(res)))
             }
-        } catch (_: Exception) {
-            db.getAllClubs().firstOrNull { it.id == clubId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to load club details from server."))
         }
     }
 
@@ -1183,26 +1128,25 @@ class RydaRepository private constructor(private val context: Context) {
         }
     }
 
-    suspend fun toggleClubMembership(clubId: String): ClubJoinResponse? {
-        val existing = db.getAllClubs().firstOrNull { it.id == clubId }
-        if (existing != null) {
-            val updatedIsMember = !existing.isMember
-            val updatedCount = if (updatedIsMember) existing.membersCount + 1 else maxOf(1, existing.membersCount - 1)
-            db.insertClub(existing.copy(isMember = updatedIsMember, membersCount = updatedCount))
-        }
+    suspend fun toggleClubMembership(clubId: String): Result<ClubJoinResponse> = withContext(Dispatchers.IO) {
         try {
             val tokenDs = TokenDataStore.getInstance(context)
-            if (tokenDs.isLoggedIn()) {
-                val api = RetrofitBuilder.getService(tokenDs)
-                api.toggleClubMembership(clubId)
+            if (!tokenDs.isLoggedIn()) {
+                return@withContext Result.failure(IllegalStateException("Please sign in to join or leave clubs."))
             }
-        } catch (_: Exception) {}
-        val updated = db.getAllClubs().firstOrNull { it.id == clubId }
-        return ClubJoinResponse(
-            clubId = clubId,
-            isMember = updated?.isMember ?: true,
-            membersCount = updated?.membersCount ?: 1
-        )
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.toggleClubMembership(clubId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to update club membership."))
+        }
     }
 
     suspend fun getClubEvents(clubId: String): Result<List<RidingEvent>> {
@@ -1261,6 +1205,8 @@ class RydaRepository private constructor(private val context: Context) {
     suspend fun createClub(name: String, city: String, description: String, policy: String = "OPEN"): Club {
         val tokenDs = TokenDataStore.getInstance(context)
         if (!tokenDs.isLoggedIn()) throw IllegalStateException("User not logged in")
+        val currentUsername = tokenDs.usernameFlow.first() ?: ""
+        if (currentUsername.isBlank()) throw IllegalStateException("Authenticated username unavailable")
 
         val clubId = UUID.randomUUID().toString()
         val slug = name.lowercase(java.util.Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-')
@@ -1276,12 +1222,7 @@ class RydaRepository private constructor(private val context: Context) {
 
         if (response.isSuccessful && response.body() != null) {
             val body = response.body()!!
-            val cloudClub = body.copy(
-                id = body.id.ifEmpty { clubId },
-                isMember = true
-            )
-            db.insertClub(cloudClub)
-            return cloudClub
+            return body.copy(id = body.id.ifEmpty { clubId })
         } else {
             val err = response.errorBody()?.string() ?: "HTTP ${response.code()}"
             throw RuntimeException("Failed to create club on server: $err")
@@ -1311,10 +1252,7 @@ class RydaRepository private constructor(private val context: Context) {
             if (res.isSuccessful && res.body() != null) {
                 val clubId = res.body()!!["club_id"]
                 if (!clubId.isNullOrBlank()) {
-                    val refreshed = getClubDetail(clubId)
-                    if (refreshed != null) {
-                        db.insertClub(refreshed.copy(isMember = true))
-                    }
+                    getClubDetail(clubId)
                 }
                 Result.success(true)
             } else {
@@ -1417,7 +1355,6 @@ class RydaRepository private constructor(private val context: Context) {
             val res = api.updateClubDetails(clubId, mapOf("banner_url" to bannerUrl))
             val body = res.body()
             if (res.isSuccessful && body != null) {
-                db.insertClub(body)
                 Result.success(body)
             } else {
                 Result.failure(RuntimeException(parseApiError(res)))
@@ -1435,7 +1372,6 @@ class RydaRepository private constructor(private val context: Context) {
             val api = RetrofitBuilder.getService(tokenDs)
             val res = api.deleteClub(clubId)
             if (res.isSuccessful) {
-                db.deleteClub(clubId)
                 Result.success(true)
             } else {
                 Result.failure(RuntimeException(parseApiError(res)))
@@ -1583,7 +1519,6 @@ class RydaRepository private constructor(private val context: Context) {
         val profile = db.getRiderProfile()
         val rides = db.getAllCompletedRides()
         val posts = db.getAllCommunityPosts()
-        val clubs = db.getAllClubs()
         val rallies = db.getAllRallyEvents()
         val dbProgress = db.getUserAchievementProgress()
 
@@ -1637,9 +1572,9 @@ class RydaRepository private constructor(private val context: Context) {
         val followsCount = 1.0
         val appreciationsReceived = 25.0
 
-        // Clubs & Rallies metrics
-        val joinedClubsCount = clubs.count { it.isMember }.toDouble()
-        val createdClubsCount = clubs.count { it.isMember && rideCount >= 10 }.toDouble()
+        // Clubs & Rallies metrics (offline fallback: backend is authoritative for club memberships)
+        val joinedClubsCount = 0.0
+        val createdClubsCount = 0.0
         val clubActivitiesCount = 3.0
         val rallyRsvpCount = rallies.count { it.myRsvp == "GOING" }.toDouble()
         val rallyHostCount = 1.0

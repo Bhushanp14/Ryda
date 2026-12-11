@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import com.ryda.app.core.models.Club
 import com.ryda.app.core.models.CommunityPost
 import com.ryda.app.core.models.GpsPoint
 import com.ryda.app.core.models.MediaSyncStatus
@@ -26,7 +25,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "ryda_offline.db"
-        private const val DATABASE_VERSION = 10
+        private const val DATABASE_VERSION = 12
 
         @Volatile
         private var INSTANCE: RydaDatabaseHelper? = null
@@ -146,9 +145,6 @@ class RydaDatabaseHelper private constructor(context: Context) :
         }
         if (oldVersion < 8) {
             try {
-                db.execSQL("ALTER TABLE clubs ADD COLUMN my_role TEXT;")
-            } catch (_: Exception) {}
-            try {
                 db.execSQL("ALTER TABLE rides ADD COLUMN club_ride_session_id TEXT;")
             } catch (_: Exception) {}
         }
@@ -163,6 +159,11 @@ class RydaDatabaseHelper private constructor(context: Context) :
         if (oldVersion < 10) {
             try {
                 db.execSQL("ALTER TABLE motorcycles ADD COLUMN rider_id TEXT DEFAULT '';")
+            } catch (_: Exception) {}
+        }
+        if (oldVersion < 12) {
+            try {
+                db.execSQL("DROP TABLE IF EXISTS clubs;")
             } catch (_: Exception) {}
         }
     }
@@ -322,27 +323,6 @@ class RydaDatabaseHelper private constructor(context: Context) :
                     comments_count INTEGER DEFAULT 0,
                     is_liked INTEGER DEFAULT 0,
                     is_following_author INTEGER DEFAULT 0
-                )
-                """.trimIndent()
-            )
-
-            // Table: clubs
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS clubs (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    slug TEXT DEFAULT '',
-                    description TEXT DEFAULT '',
-                    city TEXT DEFAULT 'Mumbai',
-                    banner_url TEXT DEFAULT '',
-                    logo_url TEXT DEFAULT '',
-                    is_verified INTEGER DEFAULT 1,
-                    policy TEXT DEFAULT 'OPEN',
-                    total_mileage_km REAL DEFAULT 0,
-                    members_count INTEGER DEFAULT 1,
-                    is_member INTEGER DEFAULT 0,
-                    my_role TEXT
                 )
                 """.trimIndent()
             )
@@ -1045,7 +1025,6 @@ class RydaDatabaseHelper private constructor(context: Context) :
         try { db.delete("user_achievements", null, null) } catch (_: Exception) {}
         try { db.delete("rider_tags", null, null) } catch (_: Exception) {}
         try { db.delete("community_posts", null, null) } catch (_: Exception) {}
-        try { db.delete("clubs", null, null) } catch (_: Exception) {}
         try { db.delete("rally_events", null, null) } catch (_: Exception) {}
     }
 
@@ -1121,70 +1100,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
         db.insertWithOnConflict("community_posts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    // --- CLUB & RALLY OPERATIONS ---
-
-    fun getAllClubs(cityFilter: String? = null): List<Club> {
-        val list = mutableListOf<Club>()
-        try {
-            val hasFilter = !cityFilter.isNullOrBlank() && cityFilter != "All"
-            val query = if (hasFilter) {
-                "SELECT * FROM clubs WHERE city = ? ORDER BY is_verified DESC, name ASC"
-            } else {
-                "SELECT * FROM clubs ORDER BY is_verified DESC, name ASC"
-            }
-            val args = if (hasFilter) arrayOf(cityFilter!!) else null
-            readableDatabase.rawQuery(query, args).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val myRoleIdx = cursor.getColumnIndex("my_role")
-                    val myRoleVal = if (myRoleIdx != -1 && !cursor.isNull(myRoleIdx)) cursor.getString(myRoleIdx) else null
-                    list.add(
-                        Club(
-                            id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                            name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
-                            slug = cursor.getString(cursor.getColumnIndexOrThrow("slug")),
-                            description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
-                            city = cursor.getString(cursor.getColumnIndexOrThrow("city")),
-                            bannerUrl = cursor.getString(cursor.getColumnIndexOrThrow("banner_url")),
-                            logoUrl = cursor.getString(cursor.getColumnIndexOrThrow("logo_url")),
-                            isVerified = cursor.getInt(cursor.getColumnIndexOrThrow("is_verified")) == 1,
-                            policy = cursor.getString(cursor.getColumnIndexOrThrow("policy")),
-                            totalMileageKm = cursor.getDouble(cursor.getColumnIndexOrThrow("total_mileage_km")),
-                            membersCount = cursor.getInt(cursor.getColumnIndexOrThrow("members_count")),
-                            isMember = cursor.getInt(cursor.getColumnIndexOrThrow("is_member")) == 1,
-                            myRole = myRoleVal
-                        )
-                    )
-                }
-            }
-        } catch (_: Exception) {}
-        return list
-    }
-
-    fun insertClub(club: Club) {
-        val db = writableDatabase
-        val values = ContentValues().apply {
-            put("id", club.id)
-            put("name", club.name)
-            put("slug", club.slug)
-            put("description", club.description)
-            put("city", club.city)
-            put("banner_url", club.bannerUrl)
-            put("logo_url", club.logoUrl)
-            put("is_verified", if (club.isVerified) 1 else 0)
-            put("policy", club.policy)
-            put("total_mileage_km", club.totalMileageKm)
-            put("members_count", club.membersCount)
-            put("is_member", if (club.isMember) 1 else 0)
-            put("my_role", club.myRole)
-        }
-        db.insertWithOnConflict("clubs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-    }
-
-    fun deleteClub(clubId: String) {
-        try {
-            writableDatabase.delete("clubs", "id = ?", arrayOf(clubId))
-        } catch (_: Exception) {}
-    }
+    // --- RALLY OPERATIONS ---
 
     fun getAllRallyEvents(): List<RidingEvent> {
         val list = mutableListOf<RidingEvent>()

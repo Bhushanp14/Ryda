@@ -1137,4 +1137,18 @@ class ClubRolePhase2Tests(TestCase):
         self.assertEqual(res_outsider_post.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('club_id', res_outsider_post.data)
 
+    def test_assetlinks_endpoint_and_html_invitation_landing_page(self):
+        # 1. AssetLinks JSON endpoint
+        res_asset = self.client.get('/.well-known/assetlinks.json')
+        self.assertEqual(res_asset.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_asset.data[0]['target']['package_name'], 'com.ryda.app')
 
+        # 2. HTML invitation landing page when requested by browser
+        self.client.force_authenticate(user=self.leader)
+        res_create = self.client.post(f'/api/v1/clubs/{self.club.id}/invite/')
+        raw_token = res_create.data['token']
+
+        res_html = self.client.get(f'/api/v1/clubs/invite/{raw_token}/', HTTP_ACCEPT='text/html')
+        self.assertEqual(res_html.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_html['Content-Type'], 'text/html')
+        self.assertIn(self.club.name, res_html.content.decode('utf-8'))

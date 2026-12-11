@@ -36,6 +36,7 @@ fun ClubsScreen(
     onClubClick: (Club) -> Unit,
     onStartClubRide: (Club) -> Unit = {},
     viewModel: ClubsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+        key = "clubs_vm_${com.ryda.app.core.auth.TokenDataStore.getInstance(LocalContext.current).usernameFlow.collectAsState(initial = "").value ?: ""}",
         factory = object : androidx.lifecycle.ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
@@ -45,11 +46,13 @@ fun ClubsScreen(
     )
 ) {
     val context = LocalContext.current
+    val activeUsername by remember { com.ryda.app.core.auth.TokenDataStore.getInstance(context).usernameFlow }.collectAsState(initial = "")
     val networkMonitor = remember { NetworkMonitor.getInstance(context) }
     val isOnline by networkMonitor.isOnline.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
     var clubs by remember { mutableStateOf<List<Club>>(emptyList()) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var selectedCity by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     // 0 = My Clubs (Default), 1 = Explore Clubs
@@ -67,12 +70,23 @@ fun ClubsScreen(
     fun refresh() {
         coroutineScope.launch {
             isLoading = true
-            clubs = repository.getClubs(null)
+            loadError = null
+            repository.getClubs(null).fold(
+                onSuccess = { loaded ->
+                    clubs = loaded
+                    loadError = null
+                },
+                onFailure = { err ->
+                    clubs = emptyList()
+                    loadError = err.message ?: "Failed to load clubs from server."
+                }
+            )
             isLoading = false
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(activeUsername) {
+        clubs = emptyList()
         refresh()
     }
 
@@ -229,6 +243,24 @@ fun ClubsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MotoOrange)
                 }
+            } else if (loadError != null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(32.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.CloudOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(loadError ?: "Unable to load clubs", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = { refresh() },
+                            colors = ButtonDefaults.buttonColors(containerColor = MotoOrange)
+                        ) {
+                            Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             } else {
                 when (selectedTabIndex) {
                     // ── MY CLUBS TAB (Joined Clubs) ────────────────────────────────
@@ -276,15 +308,23 @@ fun ClubsScreen(
                                         onClubClick = { onClubClick(club) },
                                         onJoinClick = {
                                             coroutineScope.launch {
-                                                val res = repository.toggleClubMembership(club.id)
-                                                if (res != null) {
-                                                    clubs = clubs.map {
-                                                        if (it.id == club.id) it.copy(
-                                                            isMember = res.isMember,
-                                                            membersCount = res.membersCount
-                                                        ) else it
+                                                repository.toggleClubMembership(club.id).fold(
+                                                    onSuccess = { res ->
+                                                        clubs = clubs.map {
+                                                            if (it.id == club.id) it.copy(
+                                                                isMember = res.isMember,
+                                                                membersCount = res.membersCount
+                                                            ) else it
+                                                        }
+                                                    },
+                                                    onFailure = { err ->
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            err.message ?: "Failed to update membership",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
                                                     }
-                                                }
+                                                )
                                             }
                                         }
                                     )
@@ -331,15 +371,23 @@ fun ClubsScreen(
                                         onClubClick = { onClubClick(club) },
                                         onJoinClick = {
                                             coroutineScope.launch {
-                                                val res = repository.toggleClubMembership(club.id)
-                                                if (res != null) {
-                                                    clubs = clubs.map {
-                                                        if (it.id == club.id) it.copy(
-                                                            isMember = res.isMember,
-                                                            membersCount = res.membersCount
-                                                        ) else it
+                                                repository.toggleClubMembership(club.id).fold(
+                                                    onSuccess = { res ->
+                                                        clubs = clubs.map {
+                                                            if (it.id == club.id) it.copy(
+                                                                isMember = res.isMember,
+                                                                membersCount = res.membersCount
+                                                            ) else it
+                                                        }
+                                                    },
+                                                    onFailure = { err ->
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            err.message ?: "Failed to update membership",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
                                                     }
-                                                }
+                                                )
                                             }
                                         }
                                     )
