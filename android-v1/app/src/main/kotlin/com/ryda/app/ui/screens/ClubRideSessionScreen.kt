@@ -78,7 +78,7 @@ fun ClubRideSessionScreen(
                         rideIdOverride = loaded.myIndividualRideId,
                         clubRideSessionId = loaded.id
                     )
-                    LiveLocationService.startSharing(context, loaded.id, loaded.title)
+                    LiveLocationService.startSharing(context, loaded.id, loaded.title, club.id)
                     infoMessage = "Individual club ride recording & live sharing started: ${loaded.title}"
                 } else {
                     errorMessage = "Location permission is required to record your individual club ride."

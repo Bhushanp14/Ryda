@@ -25,9 +25,12 @@ from .session_views import (
     ClubRideVerifyParticipantView,
     ClubRideAbsentParticipantView,
     ClubRideStartView,
+    ClubRidePauseView,
+    ClubRideResumeView,
     ClubRideCancelView,
     ClubRideCompleteView,
     ClubRideParticipantListView,
+    ClubRideParticipantLocationsView,
 )
 from .route_views import ClubRideRouteComputeView
 
@@ -56,9 +59,12 @@ urlpatterns = [
     path('<uuid:club_id>/rides/<uuid:session_id>/leave/', ClubRideLeaveView.as_view(), name='club-ride-leave'),
     path('<uuid:club_id>/rides/<uuid:session_id>/ready/', ClubRideReadyView.as_view(), name='club-ride-ready'),
     path('<uuid:club_id>/rides/<uuid:session_id>/participants/', ClubRideParticipantListView.as_view(), name='club-ride-participants'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/participants/locations/', ClubRideParticipantLocationsView.as_view(), name='club-ride-participant-locations'),
     path('<uuid:club_id>/rides/<uuid:session_id>/verify/<int:user_id>/', ClubRideVerifyParticipantView.as_view(), name='club-ride-verify'),
     path('<uuid:club_id>/rides/<uuid:session_id>/absent/<int:user_id>/', ClubRideAbsentParticipantView.as_view(), name='club-ride-absent'),
     path('<uuid:club_id>/rides/<uuid:session_id>/start/', ClubRideStartView.as_view(), name='club-ride-start'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/pause/', ClubRidePauseView.as_view(), name='club-ride-pause'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/resume/', ClubRideResumeView.as_view(), name='club-ride-resume'),
     path('<uuid:club_id>/rides/<uuid:session_id>/cancel/', ClubRideCancelView.as_view(), name='club-ride-cancel'),
     path('<uuid:club_id>/rides/<uuid:session_id>/complete/', ClubRideCompleteView.as_view(), name='club-ride-complete'),
 ]

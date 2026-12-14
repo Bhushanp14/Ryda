@@ -564,6 +564,31 @@ interface RydaApiService {
         @Path("sessionId") sessionId: String
     ): Response<ClubRideStatusResponse>
 
+    @POST("clubs/{clubId}/rides/{sessionId}/pause/")
+    suspend fun pauseClubRide(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String
+    ): Response<ClubRideStatusResponse>
+
+    @POST("clubs/{clubId}/rides/{sessionId}/resume/")
+    suspend fun resumeClubRide(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String
+    ): Response<ClubRideStatusResponse>
+
+    @GET("clubs/{clubId}/rides/{sessionId}/participants/locations/")
+    suspend fun getClubRideParticipantLocations(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String
+    ): Response<ClubRideParticipantLocationsResponse>
+
+    @POST("clubs/{clubId}/rides/{sessionId}/participants/locations/")
+    suspend fun postClubRideLocation(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String,
+        @Body body: ClubRideLocationUpdateRequest
+    ): Response<Map<String, String>>
+
     // ── Phase 7: Achievements & Notifications ──────────────────────────────────
     @GET("achievements/")
     suspend fun getAchievements(): Response<AchievementsResponse>

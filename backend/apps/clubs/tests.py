@@ -201,22 +201,41 @@ class ClubRideSessionApiTests(TestCase):
         res_plist_m = self.client.get(f'/api/v1/clubs/{self.club.id}/rides/{session_id}/participants/')
         self.assertEqual(res_plist_m.status_code, status.HTTP_403_FORBIDDEN)
 
-        # Leader starts session
+        # Leader starts session (auto-verifies remaining JOINED/READY participants like member2)
         self.client.force_authenticate(user=self.leader)
         res_start = self.client.post(f'/api/v1/clubs/{self.club.id}/rides/{session_id}/start/')
         self.assertEqual(res_start.status_code, status.HTTP_200_OK)
         self.assertEqual(res_start.data['status'], 'ACTIVE')
-        self.assertEqual(len(res_start.data['roster']), 1)
-        self.assertEqual(res_start.data['roster'][0]['user_id'], str(self.member1.id))
+        self.assertEqual(len(res_start.data['roster']), 2)
+        roster_ids = {r['user_id'] for r in res_start.data['roster']}
+        self.assertEqual(roster_ids, {str(self.member1.id), str(self.member2.id)})
 
-        # Verify individual Ride created ONLY for verified member1, not unverified member2
-        self.assertEqual(Ride.objects.filter(club_ride_session_id=session_id).count(), 1)
+        # Verify individual Rides created for both verified member1 and auto-verified member2
+        self.assertEqual(Ride.objects.filter(club_ride_session_id=session_id).count(), 2)
         m1_ride = Ride.objects.get(rider=self.member1, club_ride_session_id=session_id)
         self.assertEqual(m1_ride.title, 'Lonavala Dawn Run')
         self.assertEqual(m1_ride.status, RideStatus.RECORDING)
-        self.assertFalse(Ride.objects.filter(rider=self.member2, club_ride_session_id=session_id).exists())
+        self.assertTrue(Ride.objects.filter(rider=self.member2, club_ride_session_id=session_id).exists())
+
+        # REST fallback location publish + fetch
+        self.client.force_authenticate(user=self.member1)
+        res_post_loc = self.client.post(
+            f'/api/v1/clubs/{self.club.id}/rides/{session_id}/participants/locations/',
+            {'lat': 18.75, 'lng': 73.41, 'speed_kmh': 55.0, 'heading': 90.0},
+            format='json',
+        )
+        self.assertEqual(res_post_loc.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=self.member2)
+        res_get_locs = self.client.get(
+            f'/api/v1/clubs/{self.club.id}/rides/{session_id}/participants/locations/'
+        )
+        self.assertEqual(res_get_locs.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_get_locs.data['participants']), 1)
+        self.assertEqual(res_get_locs.data['participants'][0]['user_id'], self.member1.id)
 
         # Prevent duplicate start
+        self.client.force_authenticate(user=self.leader)
         res_dup_start = self.client.post(f'/api/v1/clubs/{self.club.id}/rides/{session_id}/start/')
         self.assertEqual(res_dup_start.status_code, status.HTTP_409_CONFLICT)
 

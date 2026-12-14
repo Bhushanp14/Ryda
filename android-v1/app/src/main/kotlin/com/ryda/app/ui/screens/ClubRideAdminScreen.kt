@@ -299,8 +299,18 @@ fun ClubRideAdminScreen(
                             )
                         }
                     }
-                } else if (currentStatus == "ACTIVE") {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                } else if (currentStatus == "ACTIVE" || currentStatus == "PAUSED") {
+                    val isPaused = currentStatus == "PAUSED"
+                    if (isPaused) {
+                        Text(
+                            "RIDE PAUSED — PIT STOP",
+                            color = MotoOrange,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
                                 isBusy = true
@@ -319,7 +329,34 @@ fun ClubRideAdminScreen(
                             modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Cancel", color = CrimsonRed, fontWeight = FontWeight.Bold)
+                            Text("Cancel", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                isBusy = true
+                                errorMessage = null
+                                scope.launch {
+                                    val call = if (isPaused) {
+                                        repository.resumeClubRide(club.id, sessionId)
+                                    } else {
+                                        repository.pauseClubRide(club.id, sessionId)
+                                    }
+                                    call.onSuccess {
+                                        statusBanner = if (isPaused) "Session resumed." else "Session paused for pit stop."
+                                        reloadAll()
+                                    }.onFailure { errorMessage = it.message }
+                                    isBusy = false
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isPaused) MotoOrange else SurfaceElevated,
+                                contentColor = if (isPaused) AsphaltBlack else TextPrimary
+                            )
+                        ) {
+                            Text(if (isPaused) "RESUME" else "PAUSE", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = {
@@ -336,11 +373,11 @@ fun ClubRideAdminScreen(
                                 }
                             },
                             enabled = !isBusy,
-                            modifier = Modifier.weight(2f).height(48.dp),
+                            modifier = Modifier.weight(1.3f).height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen, contentColor = AsphaltBlack)
                         ) {
-                            Text("COMPLETE SESSION", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("COMPLETE", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

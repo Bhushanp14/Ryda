@@ -176,7 +176,7 @@ class ClubRideWebSocketClient(
                         _participants.value = _participants.value - uid
                     }
                 }
-                "session_started", "session_completed", "session_cancelled" -> {
+                "session_started", "session_paused", "session_resumed", "session_completed", "session_cancelled" -> {
                     onSessionEvent(json.optString("type"))
                 }
                 "sos_alert" -> {

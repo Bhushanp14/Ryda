@@ -157,3 +157,30 @@ data class ClubRideStatusResponse(
     val status: String,
     @SerialName("actual_end") val actualEnd: String? = null
 )
+
+@Serializable
+data class ClubRideParticipantLocationDto(
+    @SerialName("user_id") val userId: Int,
+    val username: String = "",
+    val lat: Double,
+    val lng: Double,
+    @SerialName("speed_kmh") val speedKmh: Double = 0.0,
+    val heading: Float = 0f,
+    val timestamp: String = ""
+)
+
+@Serializable
+data class ClubRideParticipantLocationsResponse(
+    @SerialName("session_id") val sessionId: String,
+    val status: String,
+    val participants: List<ClubRideParticipantLocationDto> = emptyList()
+)
+
+@Serializable
+data class ClubRideLocationUpdateRequest(
+    val lat: Double,
+    val lng: Double,
+    @SerialName("speed_kmh") val speedKmh: Double = 0.0,
+    val heading: Float = 0f,
+    @SerialName("is_sharing") val isSharing: Boolean = true
+)

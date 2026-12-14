@@ -142,7 +142,9 @@ class ClubRideSessionListCreateView(views.APIView):
         status_filter = request.query_params.get('status')
 
         if section == 'upcoming':
-            qs = qs.filter(status__in=[SessionStatus.SCHEDULED, SessionStatus.ACTIVE]).order_by('scheduled_start')
+            qs = qs.filter(
+                status__in=[SessionStatus.SCHEDULED, SessionStatus.ACTIVE, SessionStatus.PAUSED]
+            ).order_by('scheduled_start')
         elif section == 'previous':
             qs = qs.filter(status__in=[SessionStatus.COMPLETED, SessionStatus.EXPIRED, SessionStatus.CANCELLED]).order_by('-scheduled_start')
         elif status_filter:
@@ -512,6 +514,23 @@ class ClubRideStartView(views.APIView):
                     status=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 )
 
+            # Bug 1 fix: Auto-verify all remaining JOINED / READY participants on session start
+            # so members are never rejected by WebSocket error 4003.
+            pending_participants = list(
+                ClubRideParticipant.objects.select_for_update()
+                .filter(
+                    session=session,
+                    status__in=[ParticipantStatus.JOINED, ParticipantStatus.READY],
+                )
+                .select_related('user')
+            )
+            for pending in pending_participants:
+                pending.status = ParticipantStatus.VERIFIED
+                pending.verified_by = request.user
+                pending.verified_at = timezone.now()
+                pending.save(update_fields=['status', 'verified_by', 'verified_at'])
+                verified_participants.append(pending)
+
             # Transition session to ACTIVE.
             session.transition_to(SessionStatus.ACTIVE, actor=request.user)
             session.save()
@@ -656,6 +675,94 @@ class ClubRideCompleteView(views.APIView):
         }, status=status.HTTP_200_OK)
 
 
+class ClubRidePauseView(views.APIView):
+    """
+    POST /api/v1/clubs/<club_id>/rides/<session_id>/pause/
+         LEADER pauses an ACTIVE club ride session (pit stop / rest break).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id, session_id):
+        club = _get_club_or_404(club_id)
+        try:
+            _require_leader(club, request.user)
+        except PermissionError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            session = get_object_or_404(
+                ClubRideSession.objects.select_for_update(), id=session_id, club=club
+            )
+            if session.status == SessionStatus.PAUSED:
+                return Response({
+                    'session_id': str(session.id),
+                    'status': session.status,
+                    'already_paused': True,
+                }, status=status.HTTP_200_OK)
+            try:
+                session.transition_to(SessionStatus.PAUSED, actor=request.user)
+                session.save()
+            except ValueError as e:
+                return Response({'detail': str(e)}, status=status.HTTP_409_CONFLICT)
+
+            _notify_all_verified(
+                session,
+                title=f"Club Ride Paused: {session.title}",
+                message=f"The club ride '{session.title}' is paused for a pit stop.",
+            )
+
+        _broadcast_session_event(session.id, 'session_paused')
+
+        return Response({
+            'session_id': str(session.id),
+            'status': session.status,
+        }, status=status.HTTP_200_OK)
+
+
+class ClubRideResumeView(views.APIView):
+    """
+    POST /api/v1/clubs/<club_id>/rides/<session_id>/resume/
+         LEADER resumes a PAUSED club ride session back to ACTIVE.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id, session_id):
+        club = _get_club_or_404(club_id)
+        try:
+            _require_leader(club, request.user)
+        except PermissionError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            session = get_object_or_404(
+                ClubRideSession.objects.select_for_update(), id=session_id, club=club
+            )
+            if session.status == SessionStatus.ACTIVE:
+                return Response({
+                    'session_id': str(session.id),
+                    'status': session.status,
+                    'already_active': True,
+                }, status=status.HTTP_200_OK)
+            try:
+                session.transition_to(SessionStatus.ACTIVE, actor=request.user)
+                session.save()
+            except ValueError as e:
+                return Response({'detail': str(e)}, status=status.HTTP_409_CONFLICT)
+
+            _notify_all_verified(
+                session,
+                title=f"Club Ride Resumed: {session.title}",
+                message=f"The club ride '{session.title}' has resumed!",
+            )
+
+        _broadcast_session_event(session.id, 'session_resumed')
+
+        return Response({
+            'session_id': str(session.id),
+            'status': session.status,
+        }, status=status.HTTP_200_OK)
+
+
 class ClubRideParticipantListView(views.APIView):
     """
     GET /api/v1/clubs/<club_id>/rides/<session_id>/participants/
@@ -677,3 +784,86 @@ class ClubRideParticipantListView(views.APIView):
         ).all()
         serializer = ParticipantSerializer(participants, many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class ClubRideParticipantLocationsView(views.APIView):
+    """
+    GET  /api/v1/clubs/<club_id>/rides/<session_id>/participants/locations/
+         REST fallback returning latest cached GPS positions for all sharing participants.
+    POST /api/v1/clubs/<club_id>/rides/<session_id>/participants/locations/
+         REST fallback allowing a verified participant to publish their GPS position
+         when WebSocket delivery is unavailable.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _authorize(self, request, club_id, session_id):
+        club = _get_club_or_404(club_id)
+        try:
+            _require_member(club, request.user)
+        except PermissionError as e:
+            return None, Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+        session = _get_session_or_404(club, session_id)
+        is_verified = ClubRideParticipant.objects.filter(
+            session=session,
+            user=request.user,
+            status=ParticipantStatus.VERIFIED,
+        ).exists()
+        if not is_verified:
+            return None, Response(
+                {'detail': "Only verified participants can access live ride locations."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return session, None
+
+    def get(self, request, club_id, session_id):
+        session, err = self._authorize(request, club_id, session_id)
+        if err is not None:
+            return err
+
+        from asgiref.sync import async_to_sync
+        from .consumers import _get_all_positions
+
+        positions = async_to_sync(_get_all_positions)(str(session.id))
+        return Response({
+            'session_id': str(session.id),
+            'status': session.status,
+            'participants': positions,
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request, club_id, session_id):
+        session, err = self._authorize(request, club_id, session_id)
+        if err is not None:
+            return err
+
+        if session.status not in (SessionStatus.ACTIVE, SessionStatus.PAUSED):
+            return Response(
+                {'detail': f"Session is '{session.status}', not ACTIVE or PAUSED."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        from asgiref.sync import async_to_sync
+        from .consumers import _remove_position, _store_position
+
+        is_sharing = bool(request.data.get('is_sharing', True))
+        if not is_sharing:
+            async_to_sync(_remove_position)(str(session.id), request.user.id)
+            return Response({'status': 'paused'}, status=status.HTTP_200_OK)
+
+        try:
+            lat = float(request.data['lat'])
+            lng = float(request.data['lng'])
+        except (KeyError, TypeError, ValueError):
+            return Response({'detail': "Valid 'lat' and 'lng' are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        payload = {
+            'type': 'participant_location',
+            'user_id': request.user.id,
+            'username': request.user.username,
+            'lat': lat,
+            'lng': lng,
+            'speed_kmh': float(request.data.get('speed_kmh', 0.0)),
+            'heading': float(request.data.get('heading', 0.0)),
+            'timestamp': request.data.get('timestamp') or timezone.now().isoformat(),
+        }
+        async_to_sync(_store_position)(str(session.id), request.user.id, payload)
+        return Response({'status': 'ok'}, status=status.HTTP_200_OK)

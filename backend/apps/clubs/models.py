@@ -28,6 +28,7 @@ class RsvpStatus(models.TextChoices):
 class SessionStatus(models.TextChoices):
     SCHEDULED  = 'SCHEDULED',  'Scheduled'
     ACTIVE     = 'ACTIVE',     'Active'
+    PAUSED     = 'PAUSED',     'Paused'
     COMPLETED  = 'COMPLETED',  'Completed'
     EXPIRED    = 'EXPIRED',    'Expired'
     CANCELLED  = 'CANCELLED',  'Cancelled'
@@ -45,7 +46,8 @@ class ParticipantStatus(models.TextChoices):
 # Key = current status, Value = set of statuses this may transition TO.
 SESSION_VALID_TRANSITIONS = {
     SessionStatus.SCHEDULED: {SessionStatus.ACTIVE, SessionStatus.CANCELLED, SessionStatus.EXPIRED},
-    SessionStatus.ACTIVE:    {SessionStatus.COMPLETED, SessionStatus.CANCELLED},
+    SessionStatus.ACTIVE:    {SessionStatus.PAUSED, SessionStatus.COMPLETED, SessionStatus.CANCELLED},
+    SessionStatus.PAUSED:    {SessionStatus.ACTIVE, SessionStatus.COMPLETED, SessionStatus.CANCELLED},
     SessionStatus.COMPLETED: set(),
     SessionStatus.EXPIRED:   set(),
     SessionStatus.CANCELLED: set(),
@@ -129,8 +131,9 @@ class ClubRideSession(models.Model):
             )
         self.status = new_status
         if new_status == SessionStatus.ACTIVE:
-            self.actual_start = timezone.now()
-            if actor:
+            if self.actual_start is None:
+                self.actual_start = timezone.now()
+            if actor and self.started_by_id is None:
                 self.started_by = actor
         elif new_status in (SessionStatus.COMPLETED, SessionStatus.CANCELLED, SessionStatus.EXPIRED):
             self.actual_end = timezone.now()

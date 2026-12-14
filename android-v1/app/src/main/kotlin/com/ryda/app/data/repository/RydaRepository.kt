@@ -1464,6 +1464,35 @@ class RydaRepository private constructor(private val context: Context) {
     suspend fun completeClubRide(clubId: String, sessionId: String): Result<ClubRideStatusResponse> =
         executeClubRideCall { it.completeClubRide(clubId, sessionId) }
 
+    suspend fun pauseClubRide(clubId: String, sessionId: String): Result<ClubRideStatusResponse> =
+        executeClubRideCall { it.pauseClubRide(clubId, sessionId) }
+
+    suspend fun resumeClubRide(clubId: String, sessionId: String): Result<ClubRideStatusResponse> =
+        executeClubRideCall { it.resumeClubRide(clubId, sessionId) }
+
+    suspend fun getClubRideParticipantLocations(
+        clubId: String,
+        sessionId: String
+    ): Result<ClubRideParticipantLocationsResponse> =
+        executeClubRideCall { it.getClubRideParticipantLocations(clubId, sessionId) }
+
+    suspend fun postClubRideLocation(
+        clubId: String,
+        sessionId: String,
+        lat: Double,
+        lng: Double,
+        speedKmh: Double,
+        heading: Float,
+        isSharing: Boolean = true
+    ): Result<Map<String, String>> =
+        executeClubRideCall {
+            it.postClubRideLocation(
+                clubId,
+                sessionId,
+                ClubRideLocationUpdateRequest(lat, lng, speedKmh, heading, isSharing)
+            )
+        }
+
     // ── Phase 7: Achievements & Username Tags ─────────────────────────────────
     fun getRiderTags(): List<RiderTag> {
         val profile = db.getRiderProfile()

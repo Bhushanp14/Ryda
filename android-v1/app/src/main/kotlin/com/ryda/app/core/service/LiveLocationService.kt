@@ -18,6 +18,7 @@ import com.ryda.app.core.auth.TokenDataStore
 import com.ryda.app.core.network.ClubRideWebSocketClient
 import com.ryda.app.core.network.LiveParticipantLocation
 import com.ryda.app.core.network.WsConnectionState
+import com.ryda.app.data.repository.RydaRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,8 +39,10 @@ data class SosAlertEvent(
 data class LiveSharingState(
     val isActive: Boolean = false,
     val sessionId: String? = null,
+    val clubId: String? = null,
     val sessionTitle: String = "",
     val isSharingOwnLocation: Boolean = true,
+    val isSessionPaused: Boolean = false,
     val connectionState: WsConnectionState = WsConnectionState.DISCONNECTED,
     val participantLocations: Map<Int, LiveParticipantLocation> = emptyMap(),
     val lastSessionEvent: String? = null,
@@ -53,6 +56,15 @@ class LiveLocationService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var wsClient: ClubRideWebSocketClient? = null
     private var collectorJob: Job? = null
+    private var healthCheckJob: Job? = null
+    private var restPollingJob: Job? = null
+    private var sessionStartedAtMs: Long = 0L
+
+    @Volatile private var lastLat: Double = 0.0
+    @Volatile private var lastLng: Double = 0.0
+    @Volatile private var lastSpeedKmh: Double = 0.0
+    @Volatile private var lastHeading: Float = 0f
+    @Volatile private var hasLastLocation: Boolean = false
 
     companion object {
         const val CHANNEL_ID = "ryda_live_location_channel"
@@ -64,16 +76,26 @@ class LiveLocationService : Service() {
         const val ACTION_SEND_SOS = "ACTION_SEND_SOS"
 
         const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
+        const val EXTRA_CLUB_ID = "EXTRA_CLUB_ID"
         const val EXTRA_SESSION_TITLE = "EXTRA_SESSION_TITLE"
         const val EXTRA_IS_SHARING = "EXTRA_IS_SHARING"
+        private const val HEALTH_CHECK_INTERVAL_MS = 45_000L
+        private const val REST_POLL_INTERVAL_MS = 6_000L
+        private const val MAX_SESSION_DURATION_MS = 12L * 60 * 60 * 1000L
 
         private val _liveState = MutableStateFlow(LiveSharingState())
         val liveState: StateFlow<LiveSharingState> = _liveState.asStateFlow()
 
-        fun startSharing(context: Context, sessionId: String, sessionTitle: String) {
+        fun startSharing(
+            context: Context,
+            sessionId: String,
+            sessionTitle: String,
+            clubId: String? = null
+        ) {
             val intent = Intent(context, LiveLocationService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SESSION_ID, sessionId)
+                putExtra(EXTRA_CLUB_ID, clubId)
                 putExtra(EXTRA_SESSION_TITLE, sessionTitle)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -116,13 +138,21 @@ class LiveLocationService : Service() {
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val loc = result.lastLocation ?: return
+                val speedKmh = if (loc.hasSpeed()) loc.speed * 3.6 else 0.0
+                val heading = if (loc.hasBearing()) loc.bearing else 0f
+                lastLat = loc.latitude
+                lastLng = loc.longitude
+                lastSpeedKmh = speedKmh
+                lastHeading = heading
+                hasLastLocation = true
+
                 val state = _liveState.value
-                if (state.isActive && state.isSharingOwnLocation) {
+                if (state.isActive && state.isSharingOwnLocation && !state.isSessionPaused) {
                     wsClient?.sendLocationUpdate(
                         lat = loc.latitude,
                         lng = loc.longitude,
-                        speedKmh = if (loc.hasSpeed()) loc.speed * 3.6 else 0.0,
-                        heading = if (loc.hasBearing()) loc.bearing else 0f,
+                        speedKmh = speedKmh,
+                        heading = heading,
                         isSharing = true
                     )
                 }
@@ -143,7 +173,8 @@ class LiveLocationService : Service() {
                     return START_NOT_STICKY
                 }
                 val title = intent.getStringExtra(EXTRA_SESSION_TITLE) ?: "Club Ride"
-                startLiveSession(sessionId, title)
+                val clubId = intent.getStringExtra(EXTRA_CLUB_ID)
+                startLiveSession(sessionId, title, clubId)
             }
             ACTION_SET_SHARING -> {
                 val isSharing = intent.getBooleanExtra(EXTRA_IS_SHARING, true)
@@ -164,9 +195,10 @@ class LiveLocationService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun startLiveSession(sessionId: String, title: String) {
+    private fun startLiveSession(sessionId: String, title: String, clubId: String? = null) {
         if (_liveState.value.isActive && _liveState.value.sessionId == sessionId) return
 
+        sessionStartedAtMs = System.currentTimeMillis()
         startForeground(NOTIFICATION_ID, buildNotification("Live Group Location", title))
 
         serviceScope.launch {
@@ -180,9 +212,29 @@ class LiveLocationService : Service() {
                 sessionId = sessionId,
                 authToken = token,
                 onSessionEvent = { evt ->
-                    if (evt == "session_completed" || evt == "session_cancelled") {
-                        stopLiveSession()
-                        _liveState.value = LiveSharingState(lastSessionEvent = evt)
+                    when (evt) {
+                        "session_completed", "session_cancelled" -> {
+                            ClubRideShutdownCoordinator.handleSessionEnd(
+                                context = applicationContext,
+                                repository = null,
+                                clubId = clubId,
+                                sessionId = sessionId,
+                                isAdminEnding = false
+                            )
+                            _liveState.value = LiveSharingState(lastSessionEvent = evt)
+                        }
+                        "session_paused" -> {
+                            _liveState.value = _liveState.value.copy(
+                                isSessionPaused = true,
+                                lastSessionEvent = evt
+                            )
+                        }
+                        "session_resumed" -> {
+                            _liveState.value = _liveState.value.copy(
+                                isSessionPaused = false,
+                                lastSessionEvent = evt
+                            )
+                        }
                     }
                 }
             ).apply {
@@ -196,6 +248,7 @@ class LiveLocationService : Service() {
             _liveState.value = LiveSharingState(
                 isActive = true,
                 sessionId = sessionId,
+                clubId = clubId,
                 sessionTitle = title,
                 isSharingOwnLocation = true
             )
@@ -209,8 +262,112 @@ class LiveLocationService : Service() {
                     }
                 }
                 launch {
-                    client.participants.collect { map ->
-                        _liveState.value = _liveState.value.copy(participantLocations = map)
+                    client.participants.collect { wsMap ->
+                        val merged = _liveState.value.participantLocations.toMutableMap()
+                        wsMap.forEach { (uid, loc) -> merged[uid] = loc }
+                        _liveState.value = _liveState.value.copy(participantLocations = merged)
+                    }
+                }
+            }
+
+            // REST polling fallback every 6s when WebSocket is disconnected or missing peers (Bug 1)
+            restPollingJob?.cancel()
+            restPollingJob = serviceScope.launch {
+                val repo = RydaRepository.getInstance(applicationContext)
+                while (isActive) {
+                    delay(REST_POLL_INTERVAL_MS)
+                    val state = _liveState.value
+                    if (!state.isActive || clubId.isNullOrBlank()) continue
+
+                    val wsDisconnected = state.connectionState != WsConnectionState.CONNECTED
+                    if (wsDisconnected && hasLastLocation && state.isSharingOwnLocation && !state.isSessionPaused) {
+                        repo.postClubRideLocation(
+                            clubId = clubId,
+                            sessionId = sessionId,
+                            lat = lastLat,
+                            lng = lastLng,
+                            speedKmh = lastSpeedKmh,
+                            heading = lastHeading,
+                            isSharing = true
+                        )
+                    }
+
+                    if (wsDisconnected || state.participantLocations.isEmpty()) {
+                        repo.getClubRideParticipantLocations(clubId, sessionId).onSuccess { resp ->
+                            val now = System.currentTimeMillis()
+                            val merged = _liveState.value.participantLocations.toMutableMap()
+                            resp.participants.forEach { dto ->
+                                val existing = merged[dto.userId]
+                                // Prefer REST update if no WS entry or existing entry is older than 5s
+                                if (existing == null || (now - existing.receivedAtMs) > 5_000L) {
+                                    merged[dto.userId] = LiveParticipantLocation(
+                                        userId = dto.userId,
+                                        username = dto.username,
+                                        lat = dto.lat,
+                                        lng = dto.lng,
+                                        speedKmh = dto.speedKmh,
+                                        heading = dto.heading,
+                                        timestampIso = dto.timestamp,
+                                        receivedAtMs = now
+                                    )
+                                }
+                            }
+                            _liveState.value = _liveState.value.copy(participantLocations = merged)
+                        }
+                    }
+                }
+            }
+
+            // Periodic REST health check & hard 12h expiry guard (Bug 3)
+            healthCheckJob?.cancel()
+            healthCheckJob = serviceScope.launch {
+                val repo = RydaRepository.getInstance(applicationContext)
+                while (isActive) {
+                    delay(HEALTH_CHECK_INTERVAL_MS)
+                    if (System.currentTimeMillis() - sessionStartedAtMs >= MAX_SESSION_DURATION_MS) {
+                        ClubRideShutdownCoordinator.handleSessionEnd(
+                            context = applicationContext,
+                            repository = null,
+                            clubId = clubId,
+                            sessionId = sessionId,
+                            isAdminEnding = false
+                        )
+                        _liveState.value = LiveSharingState(lastSessionEvent = "session_expired")
+                        break
+                    }
+                    if (!clubId.isNullOrBlank()) {
+                        repo.getClubRideDetail(clubId, sessionId).onSuccess { detail ->
+                            when (detail.status) {
+                                "COMPLETED", "CANCELLED", "EXPIRED" -> {
+                                    ClubRideShutdownCoordinator.handleSessionEnd(
+                                        context = applicationContext,
+                                        repository = null,
+                                        clubId = clubId,
+                                        sessionId = sessionId,
+                                        isAdminEnding = false
+                                    )
+                                    _liveState.value = LiveSharingState(
+                                        lastSessionEvent = "session_${detail.status.lowercase()}"
+                                    )
+                                }
+                                "PAUSED" -> {
+                                    if (!_liveState.value.isSessionPaused) {
+                                        _liveState.value = _liveState.value.copy(
+                                            isSessionPaused = true,
+                                            lastSessionEvent = "session_paused"
+                                        )
+                                    }
+                                }
+                                "ACTIVE" -> {
+                                    if (_liveState.value.isSessionPaused) {
+                                        _liveState.value = _liveState.value.copy(
+                                            isSessionPaused = false,
+                                            lastSessionEvent = "session_resumed"
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -231,6 +388,8 @@ class LiveLocationService : Service() {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (_: Exception) {}
         collectorJob?.cancel()
+        healthCheckJob?.cancel()
+        restPollingJob?.cancel()
         wsClient?.disconnect()
         wsClient = null
         _liveState.value = LiveSharingState()

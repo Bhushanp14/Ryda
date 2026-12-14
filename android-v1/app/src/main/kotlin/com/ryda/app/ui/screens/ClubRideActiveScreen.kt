@@ -1,6 +1,9 @@
 package com.ryda.app.ui.screens
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,6 +86,51 @@ fun ClubRideActiveScreen(
 
     val trackingState by RideTrackingService.trackingState.collectAsState()
     val liveState by LiveLocationService.liveState.collectAsState()
+
+    var isSessionPaused by remember(session.status) { mutableStateOf(session.status == "PAUSED") }
+    var isTogglingPause by remember { mutableStateOf(false) }
+
+    LaunchedEffect(liveState.isSessionPaused, liveState.lastSessionEvent) {
+        if (liveState.lastSessionEvent == "session_paused") {
+            isSessionPaused = true
+        } else if (liveState.lastSessionEvent == "session_resumed") {
+            isSessionPaused = false
+        } else if (liveState.isActive && liveState.sessionId == session.id) {
+            isSessionPaused = liveState.isSessionPaused
+        }
+    }
+
+    // Bug 5: Auto-start LiveLocationService & RideTrackingService for verified members
+    // if they entered the active screen directly (e.g. via notification or deep link).
+    LaunchedEffect(session.id, session.status, session.myStatus) {
+        if ((session.status == "ACTIVE" || session.status == "PAUSED") && session.myStatus == "VERIFIED") {
+            val fineGranted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (fineGranted) {
+                if (!LiveLocationService.liveState.value.isActive) {
+                    LiveLocationService.startSharing(
+                        context = context,
+                        sessionId = session.id,
+                        sessionTitle = session.title,
+                        clubId = session.clubId.ifBlank { null }
+                    )
+                }
+                val alreadyHasRide = repository?.getRideByClubSessionId(session.id) != null
+                if (!RideTrackingService.trackingState.value.isTracking && !alreadyHasRide) {
+                    val bikes = repository?.motorcycles?.value.orEmpty()
+                    val primaryBikeId = (bikes.firstOrNull { it.isPrimary } ?: bikes.firstOrNull())?.id
+                    RideTrackingService.startRide(
+                        context = context,
+                        motorcycleId = primaryBikeId,
+                        title = session.title,
+                        rideIdOverride = session.myIndividualRideId,
+                        clubRideSessionId = session.id
+                    )
+                }
+            }
+        }
+    }
 
     val persistedSoundMode by tokenDataStore?.navSoundModeFlow?.collectAsState(initial = NavigationSoundMode.SOUND_ON)
         ?: remember { mutableStateOf(NavigationSoundMode.SOUND_ON) }
@@ -291,6 +339,17 @@ fun ClubRideActiveScreen(
                                     .setTitle(session.destination.ifBlank { "Destination" })
                                     .build()
                             )
+                        } else {
+                            val polylinePoints = PolylineDecoder.decode(session.encodedPolyline)
+                            val fallbackEnd = polylinePoints.lastOrNull()
+                            if (fallbackEnd != null) {
+                                add(
+                                    Waypoint.builder()
+                                        .setLatLng(fallbackEnd.latitude, fallbackEnd.longitude)
+                                        .setTitle(session.destination.ifBlank { "Destination" })
+                                        .build()
+                                )
+                            }
                         }
                     }
 
@@ -298,7 +357,11 @@ fun ClubRideActiveScreen(
                         val routingOptions = RoutingOptions().apply {
                             travelMode(RoutingOptions.TravelMode.TWO_WHEELER)
                         }
-                        readyNav.setDestination(navWaypoints.first(), routingOptions)
+                        if (navWaypoints.size > 1) {
+                            readyNav.setDestinations(navWaypoints, routingOptions)
+                        } else {
+                            readyNav.setDestination(navWaypoints.first(), routingOptions)
+                        }
                         readyNav.startGuidance()
                     }
                 }
@@ -387,6 +450,27 @@ fun ClubRideActiveScreen(
                     },
                     contentDescription = "Sound Mode",
                     tint = if (soundMode == NavigationSoundMode.MUTED) TextSecondary else MotoOrange
+                )
+            }
+        }
+
+        // Ride Paused Banner (Bug 4)
+        if (isSessionPaused) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MotoOrange.copy(alpha = 0.2f))
+                    .border(0.5.dp, MotoOrange)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.PauseCircle, contentDescription = null, tint = MotoOrange, modifier = Modifier.size(18.dp))
+                Text(
+                    "RIDE PAUSED — PIT STOP",
+                    color = MotoOrange,
+                    style = Typography.labelMedium,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -519,6 +603,48 @@ fun ClubRideActiveScreen(
                         Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("FINISH MY RIDE", style = Typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (isClubLeader && repository != null && session.clubId.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            isTogglingPause = true
+                            scope.launch {
+                                val result = if (isSessionPaused) {
+                                    repository.resumeClubRide(session.clubId, session.id)
+                                } else {
+                                    repository.pauseClubRide(session.clubId, session.id)
+                                }
+                                result.onSuccess {
+                                    isSessionPaused = (it.status == "PAUSED")
+                                }
+                                isTogglingPause = false
+                            }
+                        },
+                        enabled = !isTogglingPause && !isEndingClubRide,
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isSessionPaused) ForestGreen else SurfaceElevated,
+                            contentColor = if (isSessionPaused) AsphaltBlack else TextPrimary
+                        )
+                    ) {
+                        if (isTogglingPause) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = if (isSessionPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (isSessionPaused) "RESUME" else "PAUSE",
+                                style = Typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

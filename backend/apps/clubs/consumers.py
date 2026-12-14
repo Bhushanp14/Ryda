@@ -268,7 +268,7 @@ class ClubRideLocationConsumer(AsyncWebsocketConsumer):
             session = ClubRideSession.objects.get(id=session_id)
         except ClubRideSession.DoesNotExist:
             return 'NOT_FOUND'
-        if session.status != SessionStatus.ACTIVE:
+        if session.status not in (SessionStatus.ACTIVE, SessionStatus.PAUSED):
             return 'NOT_ACTIVE'
         is_verified = ClubRideParticipant.objects.filter(
             session=session,
