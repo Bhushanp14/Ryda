@@ -40,21 +40,21 @@ fun OnboardingScreen(
     var step by remember { mutableIntStateOf(1) }
     val totalSteps = 5
 
-    // Onboarding form state
-    var displayName by remember { mutableStateOf("John Doe") }
-    var city by remember { mutableStateOf("Mumbai, MH") }
-    var bio by remember { mutableStateOf("Weekend ghats & dawn highway runs") }
+    // Onboarding form state (Initialized to empty for placeholder support)
+    var displayName by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var bio by remember { mutableStateOf("") }
 
     // Age 18+ eligibility declaration (Mandatory, default checked in design)
     var ageConfirmed by remember { mutableStateOf(true) }
 
     // Motorcycle state
-    var bikeBrand by remember { mutableStateOf("Yezdi") }
-    var bikeModel by remember { mutableStateOf("Roadster") }
-    var bikeVariant by remember { mutableStateOf("Inferno Red") }
-    var bikeYear by remember { mutableStateOf("2024") }
-    var bikeCc by remember { mutableStateOf("334") }
-    var bikeNickname by remember { mutableStateOf("Ghats Runner") }
+    var bikeBrand by remember { mutableStateOf("") }
+    var bikeModel by remember { mutableStateOf("") }
+    var bikeVariant by remember { mutableStateOf("") }
+    var bikeYear by remember { mutableStateOf("") }
+    var bikeCc by remember { mutableStateOf("") }
+    var bikeNickname by remember { mutableStateOf("") }
 
     // Terms & Privacy acceptance (Mandatory, default checked)
     var termsAccepted by remember { mutableStateOf(true) }
@@ -112,7 +112,7 @@ fun OnboardingScreen(
                                     model = bikeModel.trim(),
                                     variant = bikeVariant.trim(),
                                     year = bikeYear.toIntOrNull() ?: 2024,
-                                    engineCc = bikeCc.toIntOrNull() ?: 334,
+                                    engineCc = bikeCc.toIntOrNull() ?: 155,
                                     nickname = bikeNickname.trim(),
                                     isPrimary = true
                                 )
@@ -123,11 +123,11 @@ fun OnboardingScreen(
                         if (success) {
                             step = 5
                         } else {
-                            errorMsg = "Failed to sync onboarding with server. Please check connection."
+                            errorMsg = "Failed to submit onboarding profile. Please try again."
                         }
                     } catch (e: Exception) {
                         isLoading = false
-                        errorMsg = "Onboarding error: ${e.message}"
+                        errorMsg = e.message ?: "An error occurred during onboarding."
                     }
                 }
             }
@@ -141,33 +141,16 @@ fun OnboardingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AsphaltBlack)
-            .statusBarsPadding()
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // ===================================================================
-            // TOP PROGRESS BAR + STEP INDICATOR
-            // ===================================================================
+            // Header Bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AsphaltBlack)
-                    .border(1.dp, BorderSubtle)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                // Progress Bar
-                LinearProgressIndicator(
-                    progress = { step.toFloat() / totalSteps.toFloat() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = SafetyAmber,
-                    trackColor = SurfaceCard
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -175,29 +158,46 @@ fun OnboardingScreen(
                 ) {
                     if (step in 2..4) {
                         IconButton(
-                            onClick = { step--; errorMsg = null },
-                            modifier = Modifier.size(32.dp)
+                            onClick = { step-- },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(CarbonDark)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = TextPrimary
+                            )
                         }
                     } else {
-                        Spacer(modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.size(36.dp))
                     }
 
-                    Text(
-                        text = "STEP $step OF $totalSteps",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "RIDER ONBOARDING",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SafetyAmber,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = "Step $step of $totalSteps",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                    }
 
-                    if (step == 3) {
-                        TextButton(onClick = { step = 4 }) {
+                    if (step < 5) {
+                        TextButton(
+                            onClick = { onOnboardingCompleted() }
+                        ) {
                             Text("Skip", color = TextSecondary, fontSize = 12.sp)
                         }
                     } else {
-                        Spacer(modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.size(36.dp))
                     }
                 }
 
@@ -249,7 +249,7 @@ fun OnboardingScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("LIVE RIDER CARD • PREFILLED", color = ElectricCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("LIVE RIDER CARD PREVIEW", color = ElectricCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Box(
                                         modifier = Modifier
@@ -258,7 +258,12 @@ fun OnboardingScreen(
                                             .background(SafetyAmber),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(displayName.take(1).uppercase(), color = AsphaltBlack, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                                        Text(
+                                            text = if (displayName.isNotBlank()) displayName.take(1).uppercase() else "R",
+                                            color = AsphaltBlack,
+                                            fontSize = 24.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(displayName.ifBlank { "John Doe" }, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -275,6 +280,7 @@ fun OnboardingScreen(
                             value = displayName,
                             onValueChange = { displayName = it; errorMsg = null },
                             label = { Text("Display Name *") },
+                            placeholder = { Text("e.g. John Doe", color = TextSecondary.copy(alpha = 0.5f)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = onboardingFieldColors()
@@ -284,6 +290,7 @@ fun OnboardingScreen(
                             value = city,
                             onValueChange = { city = it; errorMsg = null },
                             label = { Text("City / Region") },
+                            placeholder = { Text("e.g. Mumbai, MH", color = TextSecondary.copy(alpha = 0.5f)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = onboardingFieldColors()
@@ -293,6 +300,7 @@ fun OnboardingScreen(
                             value = bio,
                             onValueChange = { bio = it; errorMsg = null },
                             label = { Text("Bio (Optional)") },
+                            placeholder = { Text("e.g. Weekend ghats & dawn highway runs", color = TextSecondary.copy(alpha = 0.5f)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = onboardingFieldColors()
@@ -378,8 +386,13 @@ fun OnboardingScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text("$bikeBrand $bikeModel", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        Text("$bikeVariant • $bikeYear • $bikeCc cc", color = SafetyAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        val displayBrand = bikeBrand.ifBlank { "Honda / Suzuki" }
+                                        val displayModel = bikeModel.ifBlank { "XSR" }
+                                        val displayVariant = bikeVariant.ifBlank { "Inferno Red" }
+                                        val displayYear = bikeYear.ifBlank { "2024" }
+                                        val displayCc = bikeCc.ifBlank { "155" }
+                                        Text("$displayBrand $displayModel", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Text("$displayVariant • $displayYear • $displayCc cc", color = SafetyAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         if (bikeNickname.isNotBlank()) {
                                             Text("Nickname: $bikeNickname", color = TextSecondary, fontSize = 11.sp)
                                         }
@@ -396,6 +409,7 @@ fun OnboardingScreen(
                                 value = bikeBrand,
                                 onValueChange = { bikeBrand = it },
                                 label = { Text("Brand") },
+                                placeholder = { Text("e.g. Honda, Suzuki", color = TextSecondary.copy(alpha = 0.5f)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = onboardingFieldColors()
@@ -404,6 +418,7 @@ fun OnboardingScreen(
                                 value = bikeModel,
                                 onValueChange = { bikeModel = it },
                                 label = { Text("Model") },
+                                placeholder = { Text("e.g. XSR", color = TextSecondary.copy(alpha = 0.5f)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = onboardingFieldColors()
@@ -415,6 +430,7 @@ fun OnboardingScreen(
                                 value = bikeVariant,
                                 onValueChange = { bikeVariant = it },
                                 label = { Text("Colour") },
+                                placeholder = { Text("e.g. Inferno Red", color = TextSecondary.copy(alpha = 0.5f)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = onboardingFieldColors()
@@ -423,6 +439,7 @@ fun OnboardingScreen(
                                 value = bikeYear,
                                 onValueChange = { bikeYear = it },
                                 label = { Text("Year") },
+                                placeholder = { Text("e.g. 2024", color = TextSecondary.copy(alpha = 0.5f)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = onboardingFieldColors()
@@ -431,6 +448,7 @@ fun OnboardingScreen(
                                 value = bikeCc,
                                 onValueChange = { bikeCc = it },
                                 label = { Text("Engine CC") },
+                                placeholder = { Text("e.g. 155", color = TextSecondary.copy(alpha = 0.5f)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = onboardingFieldColors()
@@ -441,6 +459,7 @@ fun OnboardingScreen(
                             value = bikeNickname,
                             onValueChange = { bikeNickname = it },
                             label = { Text("Nickname (Optional)") },
+                            placeholder = { Text("e.g. Ghats Runner", color = TextSecondary.copy(alpha = 0.5f)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = onboardingFieldColors()
@@ -498,78 +517,88 @@ fun OnboardingScreen(
                             Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = HighVisLime, modifier = Modifier.size(40.dp))
                             Column {
                                 Text("You're on the grid.", fontSize = 24.sp, fontWeight = FontWeight.Black, color = TextPrimary)
-                                Text("Your rider profile and garage are ready.", fontSize = 13.sp, color = TextSecondary)
+                                Text("Rider profile & primary motorcycle connected.", color = TextSecondary, fontSize = 12.sp)
                             }
                         }
 
-                        Surface(
-                            color = CarbonDark,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(SafetyAmber), contentAlignment = Alignment.Center) {
-                                        Text(displayName.take(1).uppercase(), color = AsphaltBlack, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                                    }
-                                    Column {
-                                        Text(displayName.ifBlank { "Rider" }, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                        Text("${city.ifBlank { "India" }} • 18+ Verified", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
+                        Surface(color = CarbonDark, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, BorderSubtle)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(imageVector = Icons.Default.Home, contentDescription = null, tint = SafetyAmber, modifier = Modifier.size(16.dp))
+                                    Text("READY FOR HUD & CLUB RIDES", color = SafetyAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
-
-                                HorizontalDivider(color = BorderSubtle)
-
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column {
-                                        Text("GARAGE", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        Text("$bikeBrand $bikeModel", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("DEFAULT", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        Text("Private + Trim", color = HighVisLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                                Text(
+                                    "Tap 'Start Exploring' to jump to your home dashboard, track rides on the HUD, or join motorcycle clubs.",
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
                             }
                         }
                     }
                 }
 
-                errorMsg?.let {
-                    Text(it, color = CrimsonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (errorMsg != null) {
+                    Text(
+                        text = errorMsg!!,
+                        color = CrimsonRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // CTA Button
-                Button(
-                    onClick = { handleNext() },
-                    enabled = !isLoading,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SafetyAmber, contentColor = AsphaltBlack)
+            // Bottom Action Controls
+            Surface(
+                color = SurfaceElevated,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = AsphaltBlack)
+                    if (step > 1 && step < 5) {
+                        OutlinedButton(
+                            onClick = { step-- },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+                        ) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Back", fontWeight = FontWeight.Bold)
+                        }
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Button(
+                        onClick = { handleNext() },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SafetyAmber, contentColor = AsphaltBlack)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(color = AsphaltBlack, modifier = Modifier.size(18.dp))
+                        } else {
                             Text(
                                 text = when (step) {
-                                    1 -> "SAVE RIDER CARD"
-                                    2 -> "CONFIRM & CONTINUE"
-                                    3 -> "SAVE BIKE TO GARAGE"
-                                    4 -> "FINISH SETUP"
-                                    else -> "LETS RIDE"
+                                    1 -> "Next: Age Policy"
+                                    2 -> "Next: Garage Setup"
+                                    3 -> "Next: Data Privacy"
+                                    4 -> "Complete Onboarding"
+                                    5 -> "Start Exploring"
+                                    else -> "Next"
                                 },
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                                fontWeight = FontWeight.Bold
                             )
-                            if (step < 5) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                            } else {
-                                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -580,11 +609,10 @@ fun OnboardingScreen(
 
 @Composable
 private fun onboardingFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
     focusedBorderColor = SafetyAmber,
     unfocusedBorderColor = BorderSubtle,
     focusedLabelColor = SafetyAmber,
     unfocusedLabelColor = TextSecondary,
-    cursorColor = SafetyAmber
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary
 )

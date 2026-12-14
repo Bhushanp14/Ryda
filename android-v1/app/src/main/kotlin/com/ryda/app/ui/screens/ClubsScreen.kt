@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 fun ClubsScreen(
     repository: RydaRepository,
     completedRidesCount: Int = 0,
+    initialInviteToken: String? = null,
     onClubClick: (Club) -> Unit,
     onStartClubRide: (Club) -> Unit = {},
     viewModel: ClubsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
@@ -60,8 +61,8 @@ fun ClubsScreen(
 
     var showLockDialog by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
-    var showJoinByInviteDialog by remember { mutableStateOf(false) }
-    var inviteTokenInput by remember { mutableStateOf("") }
+    var showJoinByInviteDialog by remember(initialInviteToken) { mutableStateOf(!initialInviteToken.isNullOrBlank()) }
+    var inviteTokenInput by remember(initialInviteToken) { mutableStateOf(initialInviteToken ?: "") }
     var joinInviteError by remember { mutableStateOf<String?>(null) }
     var isAcceptingInvite by remember { mutableStateOf(false) }
     var eligibilityStatus by remember { mutableStateOf<com.ryda.app.core.network.ClubEligibilityResponse?>(null) }

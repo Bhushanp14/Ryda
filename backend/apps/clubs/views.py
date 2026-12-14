@@ -319,7 +319,7 @@ class ClubInviteValidateView(views.APIView):
   </div>
 </body>
 </html>"""
-                return HttpResponse(html, status=400, content_type="text/html")
+                return HttpResponse(html, status=400, content_type="text/html; charset=utf-8")
             return Response({'error': 'Invitation link is invalid, expired, or revoked.'}, status=status.HTTP_400_BAD_REQUEST)
 
         is_member = False
@@ -331,6 +331,7 @@ class ClubInviteValidateView(views.APIView):
             c_name = escape(inv.club.name)
             c_city = escape(inv.club.city or 'Mumbai')
             c_desc = escape(inv.club.description or 'You have been invited to join this motorcycle chapter on RYDA.')
+            c_token = escape(token)
             html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -345,12 +346,12 @@ class ClubInviteValidateView(views.APIView):
     <h1 style="font-size:24px;margin:0 0 8px 0;color:#fff;">{c_name}</h1>
     <p style="color:#888;font-size:14px;margin:0 0 20px 0;">📍 {c_city} • {inv.club.members.count()} Members</p>
     <p style="color:#ccc;font-size:14px;line-height:1.5;margin-bottom:28px;">{c_desc}</p>
-    <a href="https://api.ryda.bhushanparab.com/api/v1/clubs/invite/{token}/" style="display:block;padding:14px;background:#ff6600;color:#000;text-decoration:none;border-radius:10px;font-weight:bold;font-size:15px;margin-bottom:12px;">Open in RYDA App</a>
+    <a href="intent://api.ryda.bhushanparab.com/api/v1/clubs/invite/{c_token}/#Intent;scheme=https;package=com.ryda.app;end;" style="display:block;padding:14px;background:#ff6600;color:#000;text-decoration:none;border-radius:10px;font-weight:bold;font-size:15px;margin-bottom:12px;">Open in RYDA App</a>
     <p style="font-size:12px;color:#666;">Requires the RYDA Android App installed on your mobile device.</p>
   </div>
 </body>
 </html>"""
-            return HttpResponse(html, status=200, content_type="text/html")
+            return HttpResponse(html, status=200, content_type="text/html; charset=utf-8")
 
         return Response({
             'club_id': str(inv.club.id),

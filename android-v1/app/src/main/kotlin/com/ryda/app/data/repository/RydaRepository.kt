@@ -1250,8 +1250,8 @@ class RydaRepository private constructor(private val context: Context) {
             val api = RetrofitBuilder.getService(tokenDs)
             val res = api.acceptClubInvite(token.trim())
             if (res.isSuccessful && res.body() != null) {
-                val clubId = res.body()!!["club_id"]
-                if (!clubId.isNullOrBlank()) {
+                val clubId = res.body()!!.clubId
+                if (clubId.isNotBlank()) {
                     getClubDetail(clubId)
                 }
                 Result.success(true)

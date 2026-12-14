@@ -1169,5 +1169,5 @@ class ClubRolePhase2Tests(TestCase):
 
         res_html = self.client.get(f'/api/v1/clubs/invite/{raw_token}/', HTTP_ACCEPT='text/html')
         self.assertEqual(res_html.status_code, status.HTTP_200_OK)
-        self.assertEqual(res_html['Content-Type'], 'text/html')
+        self.assertIn('text/html', res_html['Content-Type'])
         self.assertIn(self.club.name, res_html.content.decode('utf-8'))

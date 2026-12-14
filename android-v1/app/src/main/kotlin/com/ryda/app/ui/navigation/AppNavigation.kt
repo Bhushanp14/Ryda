@@ -71,12 +71,27 @@ private enum class AppDest {
 private var isColdStartDone = false
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(
+    deepLinkUri: String? = null,
+    onDeepLinkConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val repository = remember { RydaRepository.getInstance(context) }
     val tokenDataStore = remember { TokenDataStore.getInstance(context) }
     val authRepository = remember { AuthRepository.getInstance(context) }
     val scope = rememberCoroutineScope()
+
+    var pendingInviteToken by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(deepLinkUri) {
+        if (!deepLinkUri.isNullOrBlank()) {
+            val tokenStr = com.ryda.app.core.utils.ClubInviteParser.parseToken(deepLinkUri)
+            if (tokenStr.isNotBlank()) {
+                pendingInviteToken = tokenStr
+                onDeepLinkConsumed()
+            }
+        }
+    }
 
     // ── DataStore state ───────────────────────────────────────────────────────
     val tokenFlow = tokenDataStore.tokenFlow.collectAsState(initial = null)
@@ -915,6 +930,7 @@ fun AppNavigation() {
                                             ClubsScreen(
                                                 repository = repository,
                                                 completedRidesCount = rides.size,
+                                                initialInviteToken = pendingInviteToken,
                                                 onClubClick = { club -> selectedClub = club }
                                             )
                                         }

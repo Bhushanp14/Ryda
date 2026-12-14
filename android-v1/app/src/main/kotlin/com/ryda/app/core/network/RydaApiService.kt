@@ -472,7 +472,7 @@ interface RydaApiService {
     suspend fun validateClubInvite(@Path("token") token: String): Response<Map<String, String>>
 
     @POST("clubs/invite/{token}/accept/")
-    suspend fun acceptClubInvite(@Path("token") token: String): Response<Map<String, String>>
+    suspend fun acceptClubInvite(@Path("token") token: String): Response<ClubInviteAcceptResponse>
 
     @GET("clubs/{id}/events/")
     suspend fun getClubEvents(@Path("id") id: String): Response<List<RidingEvent>>

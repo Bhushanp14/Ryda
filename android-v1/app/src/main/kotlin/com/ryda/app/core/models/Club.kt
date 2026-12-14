@@ -60,6 +60,14 @@ data class ClubJoinResponse(
 )
 
 @Serializable
+data class ClubInviteAcceptResponse(
+    @SerialName("club_id") val clubId: String = "",
+    @SerialName("club_name") val clubName: String = "",
+    @SerialName("is_member") val isMember: Boolean = true,
+    val message: String = ""
+)
+
+@Serializable
 data class EventRsvpResponse(
     @SerialName("event_id") val eventId: String,
     @SerialName("my_rsvp") val myRsvp: String?,
