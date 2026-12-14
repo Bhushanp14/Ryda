@@ -525,6 +525,10 @@ class RideTrackingService : Service() {
 
         _trackingState.value = TrackingState()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        try {
+            val notifManager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+            notifManager?.cancel(NOTIFICATION_ID)
+        } catch (_: Exception) {}
         stopSelf()
     }
 

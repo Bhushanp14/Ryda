@@ -394,6 +394,10 @@ class LiveLocationService : Service() {
         wsClient = null
         _liveState.value = LiveSharingState()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        try {
+            val notifManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notifManager?.cancel(NOTIFICATION_ID)
+        } catch (_: Exception) {}
         stopSelf()
     }
 

@@ -1,5 +1,6 @@
 package com.ryda.app.core.service
 
+import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
 import com.ryda.app.core.sync.SyncCoordinator
@@ -12,7 +13,7 @@ import kotlinx.coroutines.launch
 
 object ClubRideShutdownCoordinator {
     private const val TAG = "ClubRideShutdown"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isShuttingDown = AtomicBoolean(false)
 
     /**
@@ -28,6 +29,17 @@ object ClubRideShutdownCoordinator {
         onNavigationCleanup: (suspend () -> Unit)? = null,
         onComplete: (() -> Unit)? = null
     ) {
+        val appContext = context.applicationContext ?: context
+
+        // 0. Immediate visual notification cancellation fail-safe
+        try {
+            val notifManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notifManager?.cancel(LiveLocationService.NOTIFICATION_ID) // 1002
+            notifManager?.cancel(RideTrackingService.NOTIFICATION_ID) // 1001
+        } catch (e: Exception) {
+            Log.e(TAG, "Error performing immediate notification cancellation: ${e.message}", e)
+        }
+
         if (!isShuttingDown.compareAndSet(false, true)) {
             Log.d(TAG, "Shutdown sequence already in progress or completed. Skipping duplicate execution.")
             onComplete?.invoke()
@@ -47,7 +59,7 @@ object ClubRideShutdownCoordinator {
 
                 // 2. Stop Live Location Sharing Service
                 try {
-                    LiveLocationService.stopSharing(context)
+                    LiveLocationService.stopSharing(appContext)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error stopping LiveLocationService: ${e.message}", e)
                 }
@@ -58,10 +70,10 @@ object ClubRideShutdownCoordinator {
                     val currentRideId = tracking.currentRideId
                     if (tracking.isTracking) {
                         Log.i(TAG, "Finalizing individual ride tracking (rideId=$currentRideId)...")
-                        RideTrackingService.finishRide(context)
+                        RideTrackingService.finishRide(appContext)
 
                         // Trigger sync for completed ride
-                        SyncCoordinator.getInstance(context).triggerSync()
+                        SyncCoordinator.getInstance(appContext).triggerSync()
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error finalizing RideTrackingService: ${e.message}", e)
