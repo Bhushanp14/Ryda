@@ -241,7 +241,7 @@ fun ClubGroupInfoScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "CHAPTER DETAILS",
+                        text = "CLUB DETAILS",
                         color = MotoOrange,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -257,7 +257,7 @@ fun ClubGroupInfoScreen(
                         )
                     } else {
                         Text(
-                            text = "No chapter description provided.",
+                            text = "No club description provided.",
                             color = TextSecondary,
                             fontSize = 13.sp
                         )
@@ -308,7 +308,7 @@ fun ClubGroupInfoScreen(
                             Text("Joining Policy:", color = TextSecondary, fontSize = 12.sp)
                         }
                         Text(
-                            text = if (currentClub.policy == "INVITE_ONLY") "Invite Only (Private)" else "Open Chapter",
+                            text = if (currentClub.policy == "INVITE_ONLY") "Invite Only (Private)" else "Open Club",
                             color = if (currentClub.policy == "INVITE_ONLY") SafetyAmber else ForestGreen,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -548,7 +548,7 @@ fun ClubGroupInfoScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "CHAPTER GOVERNANCE",
+                        text = "CLUB GOVERNANCE",
                         color = TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -557,7 +557,7 @@ fun ClubGroupInfoScreen(
 
                     if (isLeaderOrCoLeader) {
                         Text(
-                            text = "As a Chapter Leader, you can manage invitations, events, and live group ride sessions.",
+                            text = "As a Club Leader, you can manage invitations, events, and live group ride sessions.",
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -579,7 +579,7 @@ fun ClubGroupInfoScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Leave Chapter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Leave Club", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
 
@@ -587,7 +587,7 @@ fun ClubGroupInfoScreen(
                         HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
 
                         Text(
-                            text = "• Chapter deletion is permitted only when you are the sole remaining member (1 member).\n• Leaders must transfer leadership before leaving a chapter with active members.",
+                            text = "• Club deletion is permitted only when you are the sole remaining member (1 member).\n• Leaders must transfer leadership before leaving a club with active members.",
                             color = TextSecondary,
                             fontSize = 11.sp,
                             lineHeight = 15.sp
@@ -601,7 +601,7 @@ fun ClubGroupInfoScreen(
                                 } else {
                                     Toast.makeText(
                                         context,
-                                        "Cannot delete chapter while other members exist. Transfer leadership or remove members first.",
+                                        "Cannot delete club while other members exist. Transfer leadership or remove members first.",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
@@ -622,7 +622,7 @@ fun ClubGroupInfoScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Delete Chapter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Delete Club", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -638,10 +638,10 @@ fun ClubGroupInfoScreen(
     if (showEditCoverDialog) {
         AlertDialog(
             onDismissRequest = { if (!isUpdatingCover) showEditCoverDialog = false },
-            title = { Text("Update Chapter Cover Image", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("Update Club Cover Image", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter image URL for chapter banner cover:", color = TextSecondary, fontSize = 12.sp)
+                    Text("Enter image URL for club banner cover:", color = TextSecondary, fontSize = 12.sp)
                     OutlinedTextField(
                         value = coverUrlInput,
                         onValueChange = { coverUrlInput = it },
@@ -694,7 +694,7 @@ fun ClubGroupInfoScreen(
         val target = memberSelectedForAction!!
         AlertDialog(
             onDismissRequest = { showRemoveMemberDialog = false },
-            title = { Text("Remove Member from Chapter?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("Remove Member from Club?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = { Text("Are you sure you want to remove ${target.displayName} (@${target.username}) from ${currentClub.name}?", color = TextPrimary, fontSize = 13.sp) },
             confirmButton = {
                 Button(
@@ -764,10 +764,10 @@ fun ClubGroupInfoScreen(
     if (showLeaveClubDialog) {
         AlertDialog(
             onDismissRequest = { showLeaveClubDialog = false },
-            title = { Text("Leave Chapter?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("Leave Club?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 if (isLeader && currentClub.membersCount > 1) {
-                    Text("As the Leader, you must transfer leadership to another member before leaving this chapter.", color = CrimsonRed, fontSize = 13.sp)
+                    Text("As the Leader, you must transfer leadership to another member before leaving this club.", color = CrimsonRed, fontSize = 13.sp)
                 } else {
                     Text("Are you sure you want to leave ${currentClub.name}?", color = TextPrimary, fontSize = 13.sp)
                 }
@@ -781,14 +781,14 @@ fun ClubGroupInfoScreen(
                                 repository.toggleClubMembership(currentClub.id).fold(
                                     onSuccess = { onLeaveClub() },
                                     onFailure = { err ->
-                                        Toast.makeText(context, err.message ?: "Failed to leave chapter", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, err.message ?: "Failed to leave club", Toast.LENGTH_SHORT).show()
                                     }
                                 )
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed)
                     ) {
-                        Text("Leave Chapter", fontWeight = FontWeight.Bold)
+                        Text("Leave Club", fontWeight = FontWeight.Bold)
                     }
                 } else {
                     TextButton(onClick = { showLeaveClubDialog = false }) {
@@ -811,7 +811,7 @@ fun ClubGroupInfoScreen(
     if (showDeleteClubDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteClubDialog = false },
-            title = { Text("Delete Chapter?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("Delete Club?", color = CrimsonRed, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = { Text("Are you sure you want to permanently delete ${currentClub.name}? This action cannot be undone.", color = TextPrimary, fontSize = 13.sp) },
             confirmButton = {
                 Button(
@@ -820,16 +820,16 @@ fun ClubGroupInfoScreen(
                         coroutineScope.launch {
                             val res = repository.deleteClub(currentClub.id)
                             if (res.isSuccess) {
-                                Toast.makeText(context, "Chapter deleted successfully.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Club deleted successfully.", Toast.LENGTH_SHORT).show()
                                 onLeaveClub()
                             } else {
-                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to delete chapter", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to delete club", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed)
                 ) {
-                    Text("Delete Chapter", fontWeight = FontWeight.Bold)
+                    Text("Delete Club", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
