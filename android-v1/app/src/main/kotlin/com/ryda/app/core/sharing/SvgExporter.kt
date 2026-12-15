@@ -54,7 +54,7 @@ object SvgExporter {
             SvgLayoutTemplate.HORIZONTAL_BANNER -> renderHorizontalBanner(
                 processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor
             )
-            SvgLayoutTemplate.MINIMALIST_STORY -> renderMinimalistStory(
+            SvgLayoutTemplate.VERTICAL_BANNER -> renderVerticalBanner(
                 processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor
             )
             SvgLayoutTemplate.SPLIT_PANEL -> renderSplitPanel(
@@ -189,7 +189,8 @@ $bodyContent
         fontSize: Float,
         fontWeight: Int,
         fill: String,
-        letterSpacingEm: Float = 0f
+        letterSpacingEm: Float = 0f,
+        textAnchor: String = "start"
     ): String {
         val escaped = escapeXml(text)
         val weightStr = when {
@@ -200,7 +201,8 @@ $bodyContent
             else -> "normal"
         }
         val letterSpacingAttr = if (letterSpacingEm > 0f) """ letter-spacing="${letterSpacingEm}em"""" else ""
-        return """  <text x="$x" y="$y" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="$fontSize" font-weight="$weightStr" fill="$fill"$letterSpacingAttr>$escaped</text>"""
+        val anchorAttr = if (textAnchor != "start") """ text-anchor="$textAnchor"""" else ""
+        return """  <text x="$x" y="$y" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="$fontSize" font-weight="$weightStr" fill="$fill"$letterSpacingAttr$anchorAttr>$escaped</text>"""
     }
 
     private fun buildTextWithUnit(
@@ -210,11 +212,20 @@ $bodyContent
         unit: String,
         valueSize: Float,
         unitSize: Float,
-        fill: String
+        fill: String,
+        textAnchor: String = "start"
     ): String {
         val escapedVal = escapeXml(value)
         val escapedUnit = escapeXml(unit)
-        return """  <text x="$x" y="$y" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="$fill"><tspan font-size="$valueSize" font-weight="800">$escapedVal</tspan><tspan font-size="$unitSize" font-weight="normal"> $escapedUnit</tspan></text>"""
+        val anchorAttr = if (textAnchor != "start") """ text-anchor="$textAnchor"""" else ""
+        return """  <text x="$x" y="$y" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="$fill"$anchorAttr><tspan font-size="$valueSize" font-weight="800">$escapedVal</tspan><tspan font-size="$unitSize" font-weight="bold"> $escapedUnit</tspan></text>"""
+    }
+
+    private fun renderRydaWordmark(w: Int, accentColor: String): String {
+        val textX = w - 20f
+        val dotX = w - 14f
+        return """  <text x="$textX" y="30.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.0" font-weight="800" fill="#FFFFFF" fill-opacity="0.86" text-anchor="end">RYDA</text>
+  <circle cx="$dotX" cy="26.0" r="3" fill="$accentColor"/>"""
     }
 
     private fun renderHeroDistance(
@@ -229,6 +240,7 @@ $bodyContent
     ): String {
         val routeSvg = renderRoute(points, 30f, 140f, 360f, 200f, strokeW = 6f, primaryColor = primaryColor, secondaryColor = secondaryColor)
         val elements = mutableListOf<String>()
+        elements.add(renderRydaWordmark(SvgLayoutTemplate.HERO_DISTANCE.viewBoxWidth, primaryColor))
         elements.add(buildTextTag(16f, 30f, header, 15f, 800, secondaryColor))
         elements.add(buildTextTag(16f, 68f, "KM", 12f, 700, primaryColor))
         elements.add(buildTextTag(16f, 118f, dist, 52f, 900, primaryColor))
@@ -254,6 +266,7 @@ $bodyContent
     ): String {
         val routeSvg = renderRoute(points, 20f, 50f, 195f, 115f, strokeW = 5.5f, primaryColor = primaryColor, secondaryColor = secondaryColor)
         val elements = mutableListOf<String>()
+        elements.add(renderRydaWordmark(SvgLayoutTemplate.HORIZONTAL_BANNER.viewBoxWidth, primaryColor))
         elements.add(buildTextTag(16f, 28f, header, 15f, 800, secondaryColor))
         if (routeSvg.isNotBlank()) elements.add(routeSvg)
         elements.add(buildTextTag(245f, 88f, "KM", 12f, 700, primaryColor))
@@ -267,7 +280,7 @@ $bodyContent
         return elements.joinToString("\n")
     }
 
-    private fun renderMinimalistStory(
+    private fun renderVerticalBanner(
         points: List<GpsPoint>,
         header: String,
         dist: String,
@@ -277,18 +290,21 @@ $bodyContent
         primaryColor: String,
         secondaryColor: String
     ): String {
-        val routeSvg = renderRoute(points, 35f, 70f, 390f, 240f, strokeW = 6.5f, primaryColor = primaryColor, secondaryColor = secondaryColor)
+        val cx = SvgLayoutTemplate.VERTICAL_BANNER.viewBoxWidth / 2f
+        val routeSvg = renderRoute(points, 55f, 368f, 310f, 220f, strokeW = 6.5f, primaryColor = primaryColor, secondaryColor = secondaryColor)
         val elements = mutableListOf<String>()
-        elements.add(buildTextTag(20f, 34f, header, 15f, 800, secondaryColor))
+        elements.add(buildTextTag(cx, 32f, "ROUTE", 12f, 700, secondaryColor, letterSpacingEm = 0.1f, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 60f, header, 20f, 800, secondaryColor, textAnchor = "middle"))
+        elements.add(buildTextWithUnit(cx, 124f, dist, "KM", 44f, 18f, primaryColor, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 142f, "DISTANCE", 10f, 700, secondaryColor, letterSpacingEm = 0.08f, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 196f, time, 32f, 800, primaryColor, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 214f, "TIME", 10f, 700, secondaryColor, letterSpacingEm = 0.08f, textAnchor = "middle"))
+        elements.add(buildTextWithUnit(cx, 264f, avg, "km/h", 28f, 14f, primaryColor, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 282f, "AVG SPEED", 10f, 700, secondaryColor, letterSpacingEm = 0.08f, textAnchor = "middle"))
+        elements.add(buildTextWithUnit(cx, 330f, top, "km/h", 28f, 14f, primaryColor, textAnchor = "middle"))
+        elements.add(buildTextTag(cx, 348f, "TOP SPEED", 10f, 700, secondaryColor, letterSpacingEm = 0.08f, textAnchor = "middle"))
         if (routeSvg.isNotBlank()) elements.add(routeSvg)
-        elements.add(buildTextTag(20f, 345f, "KM", 11f, 700, primaryColor))
-        elements.add(buildTextTag(20f, 379f, dist, 28f, 800, primaryColor))
-        elements.add(buildTextTag(130f, 345f, "TIME", 11f, 700, primaryColor))
-        elements.add(buildTextTag(130f, 379f, time, 28f, 800, primaryColor))
-        elements.add(buildTextTag(243f, 345f, "AVG", 11f, 700, primaryColor))
-        elements.add(buildTextTag(243f, 379f, avg, 28f, 800, primaryColor))
-        elements.add(buildTextTag(353f, 345f, "TOP", 11f, 700, primaryColor))
-        elements.add(buildTextTag(353f, 379f, top, 28f, 800, primaryColor))
+        elements.add(buildTextTag(cx, 646f, "RYDA", 22f, 900, primaryColor, letterSpacingEm = 0.12f, textAnchor = "middle"))
         return elements.joinToString("\n")
     }
 
@@ -304,6 +320,7 @@ $bodyContent
     ): String {
         val routeSvg = renderRoute(points, 30f, 60f, 330f, 290f, strokeW = 6f, primaryColor = primaryColor, secondaryColor = secondaryColor)
         val elements = mutableListOf<String>()
+        elements.add(renderRydaWordmark(SvgLayoutTemplate.SPLIT_PANEL.viewBoxWidth, primaryColor))
         elements.add(buildTextTag(16f, 30f, header, 16f, 800, secondaryColor))
         if (routeSvg.isNotBlank()) elements.add(routeSvg)
         elements.add(buildTextTag(395f, 92f, "KM", 12f, 700, primaryColor))
@@ -329,6 +346,7 @@ $bodyContent
     ): String {
         val routeSvg = renderRoute(points, 30f, 85f, 360f, 210f, strokeW = 6f, primaryColor = primaryColor, secondaryColor = secondaryColor)
         val elements = mutableListOf<String>()
+        elements.add(renderRydaWordmark(SvgLayoutTemplate.CLASSIC_CARD.viewBoxWidth, primaryColor))
         elements.add(buildTextTag(16f, 34f, "ROUTE", 11f, 700, secondaryColor, letterSpacingEm = 0.08f))
         elements.add(buildTextTag(16f, 58f, header, 16f, 800, secondaryColor))
         if (routeSvg.isNotBlank()) elements.add(routeSvg)

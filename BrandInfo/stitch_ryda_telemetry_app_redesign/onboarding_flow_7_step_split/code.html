@@ -1,0 +1,647 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RYDA — Rider Onboarding</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'safety-amber': '#FF6B35',
+        'electric-cyan': '#00E5FF',
+        'high-vis-lime': '#CCFF00',
+        'revline-red': '#EF4444',
+        'twilight-asphalt': '#1B1E24',
+        'twilight-titanium': '#282C34',
+        'twilight-card': '#2D323E',
+        'twilight-amber': '#F59E0B',
+        'twilight-cyan': '#38BDF8',
+        'twilight-lime': '#A3E635',
+        'twilight-crimson': '#F87171',
+        'twilight-text': '#ECEFF4',
+        'twilight-border': '#3B4252',
+        'light-primary': '#E55A25',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFDBD0',
+        'light-on-primary-container': '#5D1900',
+        'light-secondary': '#0284C7',
+        'light-on-secondary': '#131313',
+        'light-secondary-container': '#E0F2FE',
+        'light-on-secondary-container': '#075985',
+        'light-tertiary': '#059669',
+        'light-on-tertiary': '#1C1C1C',
+        'light-tertiary-container': '#D1FAE5',
+        'light-on-tertiary-container': '#065F46',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#991B1B',
+        'light-background': '#F8F9FA',
+        'light-on-background': '#0F172A',
+        'light-surface': '#F1F3F6',
+        'light-on-surface': '#0F172A',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F3F6',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E2E8F0',
+        'light-surface-container-highest': '#CBD5E1',
+        'light-on-surface-variant': '#334155',
+        'light-outline': '#CBD5E1',
+        'light-outline-variant': '#E2E8F0',
+        'dark-primary': '#FF6B35',
+        'dark-on-primary': '#0B0E14',
+        'dark-primary-container': '#39160A',
+        'dark-on-primary-container': '#FFB59D',
+        'dark-secondary': '#00E5FF',
+        'dark-on-secondary': '#0B0E14',
+        'dark-secondary-container': '#00363D',
+        'dark-on-secondary-container': '#9CF0FF',
+        'dark-tertiary': '#CCFF00',
+        'dark-on-tertiary': '#0B0E14',
+        'dark-tertiary-container': '#283500',
+        'dark-on-tertiary-container': '#DAFF6E',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#1C1C1C',
+        'dark-error-container': '#410002',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0B0E14',
+        'dark-on-background': '#F5F5F5',
+        'dark-surface': '#16181D',
+        'dark-on-surface': '#F5F5F5',
+        'dark-surface-container-lowest': '#0B0E14',
+        'dark-surface-container-low': '#16181D',
+        'dark-surface-container': '#1F2229',
+        'dark-surface-container-high': '#242832',
+        'dark-surface-container-highest': '#2A2E38',
+        'dark-on-surface-variant': '#A8B0C0',
+        'dark-outline': '#2A2E38',
+        'dark-outline-variant': '#242832',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Mono"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Space Grotesk"', 'sans-serif'],
+        'body': ['"Ubuntu"', 'sans-serif'],
+        'label': ['"Space Grotesk"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-1.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-1px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.75px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'mono-metric': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Space+Mono:wght@400;700&amp;family=Ubuntu:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+
+    @keyframes bgPulseTrack {
+      0%, 100% { stroke-dashoffset: 180; }
+      60%, 100% { stroke-dashoffset: 0; }
+    }
+    .animate-bg-track {
+      stroke-dasharray: 180;
+      animation: bgPulseTrack 3.2s ease-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-bg-track { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+
+  <main class="min-h-[884px] max-w-[390px] mx-auto bg-light-background dark:bg-dark-background flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- =================================================================== -->
+    <!-- TOP PROGRESS BAR + BACK + STEP COUNTER                              -->
+    <!-- =================================================================== -->
+    <header class="sticky top-0 z-20 bg-light-background dark:bg-dark-background border-b border-light-outline dark:border-dark-outline px-gutter-md pt-gutter-sm pb-gutter-sm flex flex-col gap-gutter-sm">
+      <!-- Thin Progress Bar -->
+      <div class="w-full h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+        <div id="ob-progress-bar" class="h-full bg-light-primary dark:bg-dark-primary rounded-full" style="width: 16.7%;"></div>
+      </div>
+
+      <div class="flex items-center justify-between gap-gutter-sm">
+        <button id="ob-back-btn" type="button" onclick="prevStep()" aria-label="Back" class="w-9 h-9 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+        </button>
+
+        <span id="ob-step-counter" data-design-text-token="label-sm" class="font-mono text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Step 1 of 6
+        </span>
+
+        <button id="ob-skip-btn" type="button" onclick="skipStep()" class="hidden px-gutter-sm py-gutter-xs rounded-md font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface">
+          Skip
+        </button>
+        <span id="ob-skip-spacer" class="w-9"></span>
+      </div>
+
+      <!-- Quick Step Inspector Strip for Prototype Review -->
+      <nav aria-label="Onboarding steps" class="grid grid-cols-6 gap-gutter-xs">
+        <button type="button" onclick="goStep(1)" class="step-pill py-gutter-xs rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-mono text-label-sm text-center">1</button>
+        <button type="button" onclick="goStep(2)" class="step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center">2</button>
+        <button type="button" onclick="goStep(3)" class="step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center">3</button>
+        <button type="button" onclick="goStep(4)" class="step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center">4</button>
+        <button type="button" onclick="goStep(5)" class="step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center">5</button>
+        <button type="button" onclick="goStep(6)" class="step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center">6</button>
+      </nav>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- STEP 1: PROFILE (Live Rider Card on Top + Prefilled from Google)    -->
+    <!-- =================================================================== -->
+    <section id="step-1" class="ob-step flex-1 flex flex-col justify-between">
+      <!-- Persistent Visual Top -->
+      <div class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+        <span data-design-text-token="label-sm" class="font-mono text-label-sm uppercase text-light-secondary dark:text-dark-secondary">Live Rider Card · Google Prefill</span>
+        <article class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-md flex items-center gap-gutter-md">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDN8RRys_kNrbFE-yw_DoAH-FUilVl4sBLdrOZVGmlwlwNirS4-oXOa2ScjEbCaG4zEEM2p35aSJKQfQH67I2isxdYbXaE4hD8JYHNX7dqFxsDICEr8L30SA_eiIwfDJ8kyjrKQ6frMXUXfO9Sa_geNiLgLmBcRPJZf2jzoKkcPPR_os6b545WkrrRBDdv7wzHdWOmKNj8GzY4-8ostPaXCGniFlrs6bRfp3zyRE8TsCMHwpGI" alt="Rider profile avatar" class="w-16 h-16 rounded-full object-cover border-2 border-light-primary dark:border-dark-primary shrink-0">
+          <div class="flex flex-col gap-gutter-xs min-w-0">
+            <h2 id="preview-name" data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">Bhushan Patil</h2>
+            <p id="preview-city" data-design-text-token="label-sm" class="font-mono text-label-sm text-light-secondary dark:text-dark-secondary">Mumbai, MH</p>
+            <p id="preview-bio" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Weekend ghats &amp; dawn highway runs</p>
+          </div>
+        </article>
+      </div>
+
+      <!-- Short Form Below -->
+      <div class="flex-1 p-gutter-md flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-sm">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Set up your rider card</h1>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="input-name" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Display Name</label>
+            <input id="input-name" type="text" value="Bhushan Patil" oninput="syncProfileCard()" class="w-full min-h-12 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-md font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="input-city" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">City / Region</label>
+            <input id="input-city" type="text" value="Mumbai, MH" oninput="syncProfileCard()" class="w-full min-h-12 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-md font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="input-bio" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Bio (Optional)</label>
+            <input id="input-bio" type="text" value="Weekend ghats &amp; dawn highway runs" oninput="syncProfileCard()" class="w-full min-h-12 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-md font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+          </div>
+        </div>
+
+        <button type="button" onclick="goStep(2)" class="w-full min-h-[56px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider">
+          Save Rider Card
+        </button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STEP 2: AGE CHECK (Bold 18+ Graphic + DOB Picker + Block State)     -->
+    <!-- =================================================================== -->
+    <section id="step-2" class="ob-step hidden flex-1 flex flex-col justify-between">
+      <div class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+        <div class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-lg flex items-center justify-between gap-gutter-md">
+          <div>
+            <p data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-primary dark:text-dark-primary">18+ ONLY</p>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">RYDA&#39;s rider policy requires riders to be 18 or older for community and club rides.</p>
+          </div>
+          <span class="w-14 h-14 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">verified_user</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex-1 p-gutter-md flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-md">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Confirm you are 18 or older</h1>
+
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-md flex items-start gap-gutter-sm cursor-pointer">
+            <input id="age-confirm-cb" type="checkbox" checked class="mt-1 w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+              I confirm that I am 18 years of age or older, per RYDA&#39;s rider policy.
+            </span>
+          </label>
+
+          <!-- Neutral Block Screen (Shown if unchecked) -->
+          <div id="age-blocked-card" class="hidden bg-light-error-container dark:bg-dark-error-container border border-light-error dark:border-dark-error rounded-lg p-gutter-md flex flex-col gap-gutter-xs">
+            <p data-design-text-token="title-md" class="font-headline text-title-md text-light-on-error-container dark:text-dark-on-error-container">RYDA is for licensed riders, 18+.</p>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-error-container dark:text-dark-on-error-container">Come back when you&#39;re ready.</p>
+          </div>
+        </div>
+
+        <button type="button" onclick="validateAgeAndContinue()" class="w-full min-h-[56px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider">
+          Confirm &amp; Continue
+        </button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STEP 3: GARAGE (Live Bike Card + Chained Dropdowns, Skippable)      -->
+    <!-- =================================================================== -->
+    <section id="step-3" class="ob-step hidden flex-1 flex flex-col justify-between">
+      <div class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+        <span data-design-text-token="label-sm" class="font-mono text-label-sm uppercase text-light-secondary dark:text-dark-secondary">Primary Motorcycle (Add more later)</span>
+        <article class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-md flex items-center justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <h2 id="garage-preview-title" data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">Yezdi Roadster</h2>
+            <p id="garage-preview-meta" data-design-text-token="label-sm" class="font-mono text-label-sm text-light-primary dark:text-dark-primary">Inferno Red · 2024 · 334 cc</p>
+            <p id="garage-preview-nick" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Nickname: Ghats Runner</p>
+          </div>
+          <span class="w-14 h-14 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline dark:border-dark-outline text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">two_wheeler</span>
+          </span>
+        </article>
+      </div>
+
+      <div class="flex-1 p-gutter-md flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-sm">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Add your first bike</h1>
+
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="bike-brand" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Brand</label>
+              <select id="bike-brand" onchange="updateModels()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                <option value="Yezdi">Yezdi</option>
+                <option value="Royal Enfield">Royal Enfield</option>
+                <option value="KTM">KTM</option>
+                <option value="Triumph">Triumph</option>
+                <option value="Honda">Honda</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="bike-model" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Model</label>
+              <select id="bike-model" onchange="syncGarageCard()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-sm font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                <option value="Roadster">Roadster</option>
+                <option value="Scrambler">Scrambler</option>
+                <option value="Adventure">Adventure</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-gutter-xs">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="bike-variant" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Colour</label>
+              <select id="bike-variant" onchange="syncGarageCard()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-xs font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                <option value="Inferno Red">Inferno Red</option>
+                <option value="Smoke Grey">Smoke Grey</option>
+                <option value="Matte Black">Matte Black</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="bike-year" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Year</label>
+              <select id="bike-year" onchange="syncGarageCard()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-xs font-mono text-body-md text-light-on-surface dark:text-dark-on-surface">
+                <option value="2024">2024</option>
+                <option value="2025">2025</option>
+                <option value="2023">2023</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="bike-cc" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Engine</label>
+              <input id="bike-cc" type="text" value="334 cc" oninput="syncGarageCard()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-xs font-mono text-body-md text-light-on-surface dark:text-dark-on-surface">
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="bike-nick" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Nickname (Optional)</label>
+            <input id="bike-nick" type="text" value="Ghats Runner" oninput="syncGarageCard()" class="w-full min-h-11 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline px-gutter-md font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" onclick="goStep(4)" class="w-full min-h-[56px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider">
+            Save Bike to Garage
+          </button>
+          <button type="button" onclick="goStep(4)" class="w-full py-gutter-sm font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Skip for now, add later
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STEP 4: PERMISSIONS (Background GPS + Battery + Notifications)      -->
+    <!-- =================================================================== -->
+    <section id="step-4" class="ob-step hidden flex-1 flex flex-col justify-between">
+      <div class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+        <span data-design-text-token="label-sm" class="font-mono text-label-sm uppercase text-light-tertiary dark:text-dark-tertiary">Why Background GPS Matters</span>
+        <div class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-md flex items-center gap-gutter-md">
+          <div class="w-20 h-20 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 80 60" class="w-16 h-12" aria-hidden="true">
+              <path d="M8,48 C24,42 30,18 46,24 C60,29 64,14 74,10" fill="none" stroke="#00E5FF" stroke-width="3" stroke-linecap="round" class="animate-bg-track"></path>
+              <circle cx="74" cy="10" r="4" fill="#CCFF00"></circle>
+            </svg>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            When you lock your phone or switch to Google Maps, Android pauses apps unless RYDA has background location and battery exemption.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex-1 p-gutter-md flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-sm">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Keep rides recording</h1>
+
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-sm flex items-center justify-between gap-gutter-sm cursor-pointer">
+            <div>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Location: Allow all the time</p>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Logs GPS while screen is locked</p>
+            </div>
+            <input type="checkbox" checked class="w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+          </label>
+
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-sm flex items-center justify-between gap-gutter-sm cursor-pointer">
+            <div>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Battery: Unrestricted</p>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Stops Android killing rides mid-ghat</p>
+            </div>
+            <input type="checkbox" checked class="w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+          </label>
+
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-sm flex items-center justify-between gap-gutter-sm cursor-pointer">
+            <div>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Notifications</p>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Shows live Pause/Finish in shade</p>
+            </div>
+            <input type="checkbox" checked class="w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+          </label>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" onclick="goStep(5)" class="w-full min-h-[56px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider">
+            Enable Ride Permissions
+          </button>
+          <button type="button" onclick="goStep(5)" class="w-full py-gutter-sm font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Skip for now
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STEP 5: PRIVACY & EMAIL UPDATES (Combined Page, Separate Toggles)   -->
+    <!-- =================================================================== -->
+    <section id="step-5" class="ob-step hidden flex-1 flex flex-col justify-between">
+      <div class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+        <article class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-md flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container inline-flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-label-sm" aria-hidden="true">lock</span>
+              <span data-design-text-token="label-sm" class="font-mono text-label-sm">PRIVATE BY DEFAULT</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-mono text-label-sm text-light-secondary dark:text-dark-secondary">500m Trim</span>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Every ride starts private. Home &amp; garage start/end pins are trimmed before any share.
+          </p>
+        </article>
+      </div>
+
+      <div class="flex-1 p-gutter-md flex flex-col justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-sm">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Privacy &amp; ride updates</h1>
+
+          <!-- Required Privacy Consent -->
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-md flex items-start gap-gutter-sm cursor-pointer">
+            <input id="privacy-consent-cb" type="checkbox" checked class="mt-1 w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-mono text-label-sm uppercase text-light-primary dark:text-dark-primary">Required · Data Privacy</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                I agree to RYDA storing my ride GPS logs and profile under the Privacy Policy.
+              </span>
+            </div>
+          </label>
+
+          <!-- Separate Optional Email Opt-in (Unticked by Default) -->
+          <label class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-lg p-gutter-md flex items-start gap-gutter-sm cursor-pointer">
+            <input id="email-optin-cb" type="checkbox" class="mt-1 w-5 h-5 rounded text-dark-primary bg-dark-surface-container-low border-dark-outline">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-mono text-label-sm uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">Optional · Email Digest</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                Send me weekend ghats weather &amp; route notes (unticked by default).
+              </span>
+            </div>
+          </label>
+        </div>
+
+        <button type="button" onclick="confirmPrivacyAndNext()" class="w-full min-h-[56px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider">
+          Finish Setup
+        </button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STEP 6: DONE ("You're on the grid" + Finished Rider Card)           -->
+    <!-- =================================================================== -->
+    <section id="step-6" class="ob-step hidden flex-1 flex flex-col justify-between p-gutter-md gap-gutter-lg">
+      <div class="flex-1 flex flex-col justify-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-12 h-12 rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+          </span>
+          <div>
+            <h1 data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-light-on-surface dark:text-dark-on-surface">You&#39;re on the grid.</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Your rider profile and garage are ready.</p>
+          </div>
+        </div>
+
+        <!-- Finished Rider Card -->
+        <article class="bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline rounded-xl p-gutter-md flex flex-col gap-gutter-md">
+          <div class="flex items-center gap-gutter-md">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDN8RRys_kNrbFE-yw_DoAH-FUilVl4sBLdrOZVGmlwlwNirS4-oXOa2ScjEbCaG4zEEM2p35aSJKQfQH67I2isxdYbXaE4hD8JYHNX7dqFxsDICEr8L30SA_eiIwfDJ8kyjrKQ6frMXUXfO9Sa_geNiLgLmBcRPJZf2jzoKkcPPR_os6b545WkrrRBDdv7wzHdWOmKNj8GzY4-8ostPaXCGniFlrs6bRfp3zyRE8TsCMHwpGI" alt="Rider avatar" class="w-14 h-14 rounded-full object-cover border-2 border-light-primary dark:border-dark-primary">
+            <div>
+              <h2 id="done-name" data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">Bhushan Patil</h2>
+              <p id="done-city" data-design-text-token="label-sm" class="font-mono text-label-sm text-light-secondary dark:text-dark-secondary">Mumbai, MH · 18+ Verified</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-gutter-sm pt-gutter-sm border-t border-light-outline dark:border-dark-outline">
+            <div>
+              <span data-design-text-token="label-sm" class="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">GARAGE</span>
+              <p id="done-bike" data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Yezdi Roadster</p>
+            </div>
+            <div>
+              <span data-design-text-token="label-sm" class="font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">DEFAULT</span>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-tertiary dark:text-dark-tertiary">Private + Trim</p>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <button type="button" onclick="goToHome()" class="w-full min-h-[64px] rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg uppercase tracking-wider inline-flex items-center justify-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        <span>Go to Home</span>
+      </button>
+    </section>
+
+    <!-- Status Toast -->
+    <div id="ob-toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-gutter-md py-gutter-sm rounded-lg bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container border border-light-tertiary dark:border-dark-tertiary font-mono text-label-sm">
+      Saved
+    </div>
+
+  </main>
+
+  <script>
+    var currentStep = 1;
+    var skippableSteps = [3, 4];
+    var brandModels = {
+      'Yezdi': ['Roadster', 'Scrambler', 'Adventure'],
+      'Royal Enfield': ['Himalayan 450', 'Interceptor 650', 'Classic 350'],
+      'KTM': ['390 Adventure', '250 Adventure', 'Duke 390'],
+      'Triumph': ['Scrambler 400 X', 'Speed 400', 'Tiger 900'],
+      'Honda': ['CB350RS', 'NX500', 'Transalp 750']
+    };
+
+    function goStep(step) {
+      if (step < 1 || step > 6) return;
+      currentStep = step;
+      document.querySelectorAll('.ob-step').forEach(function (el, idx) {
+        if (idx + 1 === step) el.classList.remove('hidden');
+        else el.classList.add('hidden');
+      });
+      document.getElementById('ob-step-counter').textContent = 'Step ' + step + ' of 6';
+      document.getElementById('ob-progress-bar').style.width = ((step / 6) * 100).toFixed(1) + '%';
+
+      var skipBtn = document.getElementById('ob-skip-btn');
+      var skipSpacer = document.getElementById('ob-skip-spacer');
+      if (skippableSteps.indexOf(step) !== -1) {
+        skipBtn.classList.remove('hidden');
+        skipSpacer.classList.add('hidden');
+      } else {
+        skipBtn.classList.add('hidden');
+        skipSpacer.classList.remove('hidden');
+      }
+
+      document.querySelectorAll('.step-pill').forEach(function (pill, idx) {
+        if (idx + 1 === step) {
+          pill.className = 'step-pill py-gutter-xs rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-mono text-label-sm text-center';
+        } else {
+          pill.className = 'step-pill py-gutter-xs rounded-sm bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-mono text-label-sm text-center';
+        }
+      });
+
+      syncDoneCard();
+    }
+
+    function prevStep() {
+      if (currentStep > 1) goStep(currentStep - 1);
+    }
+
+    function skipStep() {
+      if (currentStep < 6) goStep(currentStep + 1);
+    }
+
+    function syncProfileCard() {
+      var name = document.getElementById('input-name').value.trim() || 'Ryda Rider';
+      var city = document.getElementById('input-city').value.trim() || 'India';
+      var bio = document.getElementById('input-bio').value.trim() || 'Ready for the next highway run';
+      document.getElementById('preview-name').textContent = name;
+      document.getElementById('preview-city').textContent = city;
+      document.getElementById('preview-bio').textContent = bio;
+    }
+
+    function validateAgeAndContinue() {
+      var confirmed = document.getElementById('age-confirm-cb').checked;
+      var blocked = document.getElementById('age-blocked-card');
+      if (!confirmed) {
+        blocked.classList.remove('hidden');
+        return;
+      }
+      blocked.classList.add('hidden');
+      goStep(3);
+    }
+
+    function updateModels() {
+      var brand = document.getElementById('bike-brand').value;
+      var modelSel = document.getElementById('bike-model');
+      var list = brandModels[brand] || ['Standard'];
+      modelSel.innerHTML = '';
+      list.forEach(function (m) {
+        var opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        modelSel.appendChild(opt);
+      });
+      syncGarageCard();
+    }
+
+    function syncGarageCard() {
+      var brand = document.getElementById('bike-brand').value;
+      var model = document.getElementById('bike-model').value;
+      var variant = document.getElementById('bike-variant').value;
+      var year = document.getElementById('bike-year').value;
+      var cc = document.getElementById('bike-cc').value.trim() || '350 cc';
+      var nick = document.getElementById('bike-nick').value.trim();
+      document.getElementById('garage-preview-title').textContent = brand + ' ' + model;
+      document.getElementById('garage-preview-meta').textContent = variant + ' · ' + year + ' · ' + cc;
+      document.getElementById('garage-preview-nick').textContent = nick ? 'Nickname: ' + nick : 'Primary Motorcycle';
+    }
+
+    function confirmPrivacyAndNext() {
+      if (!document.getElementById('privacy-consent-cb').checked) {
+        showObToast('Privacy consent is required to sync rides');
+        return;
+      }
+      goStep(6);
+    }
+
+    function syncDoneCard() {
+      document.getElementById('done-name').textContent = document.getElementById('input-name').value.trim() || 'Bhushan Patil';
+      document.getElementById('done-city').textContent = (document.getElementById('input-city').value.trim() || 'Mumbai, MH') + ' · 18+ Verified';
+      document.getElementById('done-bike').textContent = document.getElementById('bike-brand').value + ' ' + document.getElementById('bike-model').value;
+    }
+
+    function showObToast(msg) {
+      var t = document.getElementById('ob-toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(function () { t.classList.add('hidden'); }, 2200);
+    }
+
+    function goToHome() {
+      showObToast('Entering RYDA Home...');
+    }
+  </script>
+
+
+</body></html>

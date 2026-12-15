@@ -68,8 +68,8 @@ object RideShareRenderer {
             SvgLayoutTemplate.HORIZONTAL_BANNER -> {
                 drawHorizontalBanner(canvas, processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor)
             }
-            SvgLayoutTemplate.MINIMALIST_STORY -> {
-                drawMinimalistStory(canvas, processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor)
+            SvgLayoutTemplate.VERTICAL_BANNER -> {
+                drawVerticalBanner(canvas, processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor)
             }
             SvgLayoutTemplate.SPLIT_PANEL -> {
                 drawSplitPanel(canvas, processedPoints, routeHeader, distStr, timeStr, avgStr, topStr, primaryColor, secondaryColor)
@@ -151,6 +151,7 @@ object RideShareRenderer {
         primaryColor: Int,
         secondaryColor: Int
     ) {
+        drawRydaWordmark(canvas, SvgLayoutTemplate.HERO_DISTANCE.viewBoxWidth.toFloat(), primaryColor)
         drawHeroDistanceStatsOnly(canvas, header, dist, time, avg, top, primaryColor, secondaryColor)
         // Route Container (left=30, top=140, width=360, height=200)
         drawRoute(canvas, points, 30f, 140f, 360f, 200f, strokeW = 6f, primaryColor = primaryColor, secondaryColor = secondaryColor)
@@ -167,6 +168,7 @@ object RideShareRenderer {
         primaryColor: Int,
         secondaryColor: Int
     ) {
+        drawRydaWordmark(canvas, SvgLayoutTemplate.HORIZONTAL_BANNER.viewBoxWidth.toFloat(), primaryColor)
         // Header Text
         drawText(canvas, header, 16f, 28f, 15f, 800, secondaryColor)
 
@@ -187,7 +189,7 @@ object RideShareRenderer {
         drawText(canvas, top, 610f, 124f, 30f, 800, primaryColor)
     }
 
-    private fun drawMinimalistStory(
+    private fun drawVerticalBanner(
         canvas: Canvas,
         points: List<GpsPoint>,
         header: String,
@@ -198,24 +200,30 @@ object RideShareRenderer {
         primaryColor: Int,
         secondaryColor: Int
     ) {
-        // Header Text
-        drawText(canvas, header, 20f, 34f, 15f, 800, secondaryColor)
+        val cx = SvgLayoutTemplate.VERTICAL_BANNER.viewBoxWidth / 2f
 
-        // Route Container (left=35, top=70, width=390, height=240)
-        drawRoute(canvas, points, 35f, 70f, 390f, 240f, strokeW = 6.5f, primaryColor = primaryColor, secondaryColor = secondaryColor)
+        // Top: ROUTE label + Starting -> Destination (no ride name)
+        drawText(canvas, "ROUTE", cx, 32f, 12f, 700, secondaryColor, letterSpacing = 0.1f, align = Paint.Align.CENTER)
+        drawText(canvas, header, cx, 60f, 20f, 800, secondaryColor, align = Paint.Align.CENTER)
 
-        // Bottom Stats Row
-        drawText(canvas, "KM", 20f, 345f, 11f, 700, primaryColor)
-        drawText(canvas, dist, 20f, 379f, 28f, 800, primaryColor)
+        // Stacked Centered Stats: Distance, Time, Avg Speed, Top Speed (no elevation gain)
+        drawCenteredTextWithUnit(canvas, dist, "KM", cx, 124f, 44f, 18f, primaryColor)
+        drawText(canvas, "DISTANCE", cx, 142f, 10f, 700, secondaryColor, letterSpacing = 0.08f, align = Paint.Align.CENTER)
 
-        drawText(canvas, "TIME", 130f, 345f, 11f, 700, primaryColor)
-        drawText(canvas, time, 130f, 379f, 28f, 800, primaryColor)
+        drawText(canvas, time, cx, 196f, 32f, 800, primaryColor, align = Paint.Align.CENTER)
+        drawText(canvas, "TIME", cx, 214f, 10f, 700, secondaryColor, letterSpacing = 0.08f, align = Paint.Align.CENTER)
 
-        drawText(canvas, "AVG", 243f, 345f, 11f, 700, primaryColor)
-        drawText(canvas, avg, 243f, 379f, 28f, 800, primaryColor)
+        drawCenteredTextWithUnit(canvas, avg, "km/h", cx, 264f, 28f, 14f, primaryColor)
+        drawText(canvas, "AVG SPEED", cx, 282f, 10f, 700, secondaryColor, letterSpacing = 0.08f, align = Paint.Align.CENTER)
 
-        drawText(canvas, "TOP", 353f, 345f, 11f, 700, primaryColor)
-        drawText(canvas, top, 353f, 379f, 28f, 800, primaryColor)
+        drawCenteredTextWithUnit(canvas, top, "km/h", cx, 330f, 28f, 14f, primaryColor)
+        drawText(canvas, "TOP SPEED", cx, 348f, 10f, 700, secondaryColor, letterSpacing = 0.08f, align = Paint.Align.CENTER)
+
+        // Route
+        drawRoute(canvas, points, 55f, 368f, 310f, 220f, strokeW = 6.5f, primaryColor = primaryColor, secondaryColor = secondaryColor)
+
+        // Bottom: RYDA
+        drawText(canvas, "RYDA", cx, 646f, 22f, 900, primaryColor, letterSpacing = 0.12f, align = Paint.Align.CENTER)
     }
 
     private fun drawSplitPanel(
@@ -229,6 +237,7 @@ object RideShareRenderer {
         primaryColor: Int,
         secondaryColor: Int
     ) {
+        drawRydaWordmark(canvas, SvgLayoutTemplate.SPLIT_PANEL.viewBoxWidth.toFloat(), primaryColor)
         // Header Text
         drawText(canvas, header, 16f, 30f, 16f, 800, secondaryColor)
 
@@ -260,6 +269,7 @@ object RideShareRenderer {
         primaryColor: Int,
         secondaryColor: Int
     ) {
+        drawRydaWordmark(canvas, SvgLayoutTemplate.CLASSIC_CARD.viewBoxWidth.toFloat(), primaryColor)
         // Header Labels
         drawText(canvas, "ROUTE", 16f, 34f, 11f, 700, secondaryColor, letterSpacing = 0.08f)
         drawText(canvas, header, 16f, 58f, 16f, 800, secondaryColor)
@@ -392,16 +402,48 @@ object RideShareRenderer {
         sizeSp: Float,
         weight: Int,
         color: Int,
-        letterSpacing: Float = 0f
+        letterSpacing: Float = 0f,
+        align: Paint.Align = Paint.Align.LEFT
     ) {
         val paint = Paint().apply {
             this.color = color
             isAntiAlias = true
             textSize = sizeSp
             typeface = if (weight >= 800) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            textAlign = align
             if (letterSpacing > 0f) this.letterSpacing = letterSpacing
         }
         canvas.drawText(text, x, y, paint)
+    }
+
+    private fun drawCenteredTextWithUnit(
+        canvas: Canvas,
+        mainText: String,
+        unitText: String,
+        cx: Float,
+        y: Float,
+        mainSize: Float,
+        unitSize: Float,
+        color: Int
+    ) {
+        val mainPaint = Paint().apply {
+            this.color = color
+            isAntiAlias = true
+            textSize = mainSize
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val unitPaint = Paint().apply {
+            this.color = color
+            isAntiAlias = true
+            textSize = unitSize
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val mainW = mainPaint.measureText(mainText)
+        val gap = 5f
+        val unitW = unitPaint.measureText(unitText)
+        val startX = cx - (mainW + gap + unitW) / 2f
+        canvas.drawText(mainText, startX, y, mainPaint)
+        canvas.drawText(unitText, startX + mainW + gap, y, unitPaint)
     }
 
     private fun drawTextWithUnit(

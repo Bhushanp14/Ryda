@@ -7,7 +7,7 @@ enum class SvgLayoutTemplate(
 ) {
     HERO_DISTANCE("Hero Distance", 420, 470),
     HORIZONTAL_BANNER("Horizontal Banner", 740, 190),
-    MINIMALIST_STORY("Minimalist Story", 460, 440),
+    VERTICAL_BANNER("Vertical Banner", 420, 680),
     SPLIT_PANEL("Split Panel", 620, 380),
     CLASSIC_CARD("Classic Card", 420, 500)
 }

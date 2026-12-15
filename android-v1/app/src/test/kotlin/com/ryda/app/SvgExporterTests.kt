@@ -283,7 +283,7 @@ class SvgExporterTests {
             makePoint(15.0, 73.0001, seq = 1L),
             makePoint(21.0, 73.0002, seq = 2L)
         )
-        val tallSvg = SvgExporter.exportToSvg(ride, tallPoints, ShareConfig(template = SvgLayoutTemplate.MINIMALIST_STORY))
+        val tallSvg = SvgExporter.exportToSvg(ride, tallPoints, ShareConfig(template = SvgLayoutTemplate.VERTICAL_BANNER))
         val tallDoc = parseSvg(tallSvg)
         assertEquals(1, tallDoc.getElementsByTagName("path").length)
     }
