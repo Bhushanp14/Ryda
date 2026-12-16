@@ -96,7 +96,9 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.ryda.app.R
 import com.ryda.app.core.auth.AuthRepository
@@ -171,6 +173,17 @@ fun LoginScreen(
             .build()
     }
 
+    val signInWithGoogleOption = remember {
+        GetSignInWithGoogleOption.Builder(webClientId)
+            .build()
+    }
+
+    val fallbackCredentialRequest = remember {
+        GetCredentialRequest.Builder()
+            .addCredentialOption(signInWithGoogleOption)
+            .build()
+    }
+
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     // Auto-advancing showcase timer (4.2s, resets when user taps a dot)
@@ -184,7 +197,11 @@ fun LoginScreen(
         errorMsg = null
         scope.launch {
             try {
-                val result = credentialManager.getCredential(context = context, request = credentialRequest)
+                val result = try {
+                    credentialManager.getCredential(context = context, request = credentialRequest)
+                } catch (_: NoCredentialException) {
+                    credentialManager.getCredential(context = context, request = fallbackCredentialRequest)
+                }
                 val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
                 val idToken = googleIdTokenCredential.idToken
                 when (val res = authRepository.googleAuth(idToken)) {

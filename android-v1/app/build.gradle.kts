@@ -32,9 +32,9 @@ android {
   defaultConfig {
     applicationId = "com.ryda.app"
     minSdk = 26
-    targetSdk = 34
-    versionCode = 1
-    versionName = "1.0"
+    targetSdk = 36
+    versionCode = 8
+    versionName = "1.0.7"
     manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
   }
 

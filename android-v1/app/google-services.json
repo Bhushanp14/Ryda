@@ -14,6 +14,30 @@
       },
       "oauth_client": [
         {
+          "client_id": "250271639287-2gsgiq06ikcsnktasd7k4l1ajlfhkor1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ryda.app",
+            "certificate_hash": "3300e21c6080af646174771d8a971a7a8e3a543b"
+          }
+        },
+        {
+          "client_id": "250271639287-bb2nthbv7i7gkb5qe7q4dfd54gpet0fi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ryda.app",
+            "certificate_hash": "699bce929ed4205e2d38c1d8b873f7d0ab60e894"
+          }
+        },
+        {
+          "client_id": "250271639287-jpb713jvpc9ndc5fhempbg7k6pjj1ngd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ryda.app",
+            "certificate_hash": "15ed60a1ea92acef339f009681eb52489e4003af"
+          }
+        },
+        {
           "client_id": "250271639287-690qh44bscfsb60damujf65jd1irm2vt.apps.googleusercontent.com",
           "client_type": 3
         }
