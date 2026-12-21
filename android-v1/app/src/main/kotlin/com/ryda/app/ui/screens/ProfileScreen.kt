@@ -193,26 +193,30 @@ fun ProfileScreen(
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "@${profile.username.ifBlank { "rider" }}",
-                                color = SafetyAmber,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
+                            if (profile.username.isNotBlank()) {
                                 Text(
-                                    text = "Joined ${profile.dateJoined}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
+                                    text = "@${profile.username}",
+                                    color = SafetyAmber,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
+                            }
+                            if (profile.dateJoined.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Joined ${profile.dateJoined}",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }

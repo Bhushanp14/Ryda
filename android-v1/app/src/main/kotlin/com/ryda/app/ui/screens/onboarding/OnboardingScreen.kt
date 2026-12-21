@@ -505,7 +505,7 @@ fun OnboardingScreen(
                                 Checkbox(checked = marketingOptIn, onCheckedChange = { marketingOptIn = it }, colors = CheckboxDefaults.colors(checkedColor = SafetyAmber))
                                 Column {
                                     Text("Optional • Email Digest", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    Text("Send me weekend ghats weather & route notes (unticked by default).", color = TextSecondary, fontSize = 12.sp)
+                                    Text("Send me email updates about RYDA feature releases, terms & privacy updates", color = TextSecondary, fontSize = 12.sp)
                                 }
                             }
                         }

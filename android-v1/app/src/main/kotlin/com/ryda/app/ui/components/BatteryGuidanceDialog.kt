@@ -44,27 +44,27 @@ fun BatteryGuidanceDialog(
         }
         manufacturer.contains("samsung") -> {
             "Samsung (One UI)" to listOf(
-                "1. Go to Settings &rarr; Apps &rarr; RYDA &rarr; Battery &rarr; Select 'Unrestricted'.",
-                "2. Settings &rarr; Device Care &rarr; Battery &rarr; Background usage limits.",
+                "1. Go to Settings → Apps → RYDA → Battery → Select 'Unrestricted'.",
+                "2. Settings → Device Care → Battery → Background usage limits.",
                 "3. Add RYDA to the 'Never sleeping apps' list."
             )
         }
         manufacturer.contains("oneplus") || manufacturer.contains("oppo") || brand.contains("realme") -> {
             "OnePlus / Oppo / Realme (OxygenOS / ColorOS)" to listOf(
-                "1. Settings &rarr; Battery &rarr; App battery management &rarr; RYDA.",
+                "1. Settings → Battery → App battery management → RYDA.",
                 "2. Turn ON both 'Allow foreground activity' and 'Allow background activity'.",
-                "3. Advanced Settings &rarr; Optimize battery use &rarr; Set to 'Don't optimize'."
+                "3. Advanced Settings → Optimize battery use → Set to 'Don't optimize'."
             )
         }
         manufacturer.contains("vivo") || brand.contains("iqoo") -> {
             "Vivo / iQOO (Funtouch OS)" to listOf(
-                "1. Settings &rarr; Battery &rarr; High background power consumption &rarr; Allow RYDA.",
-                "2. Settings &rarr; Permission management &rarr; Autostart &rarr; Enable RYDA."
+                "1. Settings → Battery → High background power consumption → Allow RYDA.",
+                "2. Settings → Permission management → Autostart → Enable RYDA."
             )
         }
         else -> {
             "Android (${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }})" to listOf(
-                "1. Open App Info &rarr; App battery usage.",
+                "1. Open App Info → App battery usage.",
                 "2. Change setting from 'Optimized' to 'Unrestricted'."
             )
         }

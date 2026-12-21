@@ -127,7 +127,11 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     // App Brand Icon (raster PNG inside RYDA brand rounded box)
                     Box(
                         modifier = Modifier
@@ -146,7 +150,7 @@ fun HomeScreen(
                         )
                     }
 
-                    Column(modifier = Modifier.widthIn(max = 140.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Hi, ${profile.displayName.ifBlank { "Rider" }}",
                             color = TextPrimary,
@@ -325,7 +329,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.widthIn(max = 140.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("⚡ OEM Battery Optimization Guide", color = ElectricCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text("Tap to see setup steps for ${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} to prevent GPS drops.", color = TextSecondary, fontSize = 11.sp)

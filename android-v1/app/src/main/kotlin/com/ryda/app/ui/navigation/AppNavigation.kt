@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,6 +151,7 @@ fun AppNavigation(
     val motorcycles by repository.motorcycles.collectAsState()
     val profile by repository.riderProfile.collectAsState()
     val trackingState by RideTrackingService.trackingState.collectAsState()
+    val liveState by LiveLocationService.liveState.collectAsState()
 
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     val firebaseAnalytics = remember {
@@ -179,7 +181,8 @@ fun AppNavigation(
     }
     var selectedRideId by remember { mutableStateOf<String?>(null) }
     var showShareStudio by remember { mutableStateOf(false) }
-    var isHudOpen by remember { mutableStateOf(false) }
+    var isHudOpen by rememberSaveable { mutableStateOf(false) }
+    var hasRestoredActiveRide by rememberSaveable { mutableStateOf(false) }
     var showAddPhotosForRideId by remember { mutableStateOf<String?>(null) }
     var showRideHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -260,6 +263,31 @@ fun AppNavigation(
     var selectedClub by remember { mutableStateOf<Club?>(null) }
     var selectedClubRideSessionId by remember { mutableStateOf<String?>(null) }
     var activeGroupMapSession by remember { mutableStateOf<com.ryda.app.core.models.ClubRideSession?>(null) }
+
+    // Obs 11: Auto-restore active group ride map or solo ride HUD when MainActivity is recreated
+    LaunchedEffect(dest, liveState.isActive, liveState.sessionId, trackingState.isTracking) {
+        if (dest != AppDest.MAIN || hasRestoredActiveRide) return@LaunchedEffect
+        if (liveState.isActive && !liveState.sessionId.isNullOrBlank() && !liveState.clubId.isNullOrBlank()) {
+            hasRestoredActiveRide = true
+            if (activeGroupMapSession == null) {
+                repository.getClubRideDetail(liveState.clubId!!, liveState.sessionId!!)
+                    .onSuccess { session ->
+                        if (session.status == "ACTIVE" || session.status == "PAUSED") {
+                            currentTab = NavTab.CLUBS
+                            if (selectedClub == null) {
+                                repository.getClubDetail(liveState.clubId!!).onSuccess { club ->
+                                    selectedClub = club
+                                }
+                            }
+                            activeGroupMapSession = session
+                        }
+                    }
+            }
+        } else if (trackingState.isTracking) {
+            hasRestoredActiveRide = true
+            isHudOpen = true
+        }
+    }
     var showCreateClubRide by remember { mutableStateOf(false) }
     var showClubRideAdmin by remember { mutableStateOf(false) }
     var showClubGroupInfo by remember { mutableStateOf(false) }
@@ -517,6 +545,10 @@ fun AppNavigation(
                                 onDiscardTracking = {
                                     RideTrackingService.discardRide(context)
                                     isHudOpen = false
+                                },
+                                onAddMotorcycle = {
+                                    isHudOpen = false
+                                    showGarage = true
                                 },
                                 onCloseHud = { isHudOpen = false }
                             )

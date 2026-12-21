@@ -191,6 +191,7 @@ data class ProfileResponse(
     val bio: String = "",
     val city: String = "",
     @SerialName("avatar_url") val avatarUrl: String = "",
+    @SerialName("date_joined") val dateJoined: String = "",
     @SerialName("is_profile_public") val isProfilePublic: Boolean = false,
     @SerialName("total_rides") val totalRides: Int = 0,
     @SerialName("total_distance_km") val totalDistanceKm: Double = 0.0,

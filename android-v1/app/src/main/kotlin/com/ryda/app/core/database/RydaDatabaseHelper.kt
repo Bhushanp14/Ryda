@@ -25,7 +25,7 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "ryda_offline.db"
-        private const val DATABASE_VERSION = 12
+        private const val DATABASE_VERSION = 13
 
         @Volatile
         private var INSTANCE: RydaDatabaseHelper? = null
@@ -166,6 +166,14 @@ class RydaDatabaseHelper private constructor(context: Context) :
                 db.execSQL("DROP TABLE IF EXISTS clubs;")
             } catch (_: Exception) {}
         }
+        if (oldVersion < 13) {
+            try {
+                db.execSQL("ALTER TABLE rider_profile ADD COLUMN username TEXT DEFAULT '';")
+            } catch (_: Exception) {}
+            try {
+                db.execSQL("ALTER TABLE rider_profile ADD COLUMN date_joined TEXT DEFAULT '';")
+            } catch (_: Exception) {}
+        }
     }
 
     private fun createTablesAndSeedData(db: SQLiteDatabase) {
@@ -239,10 +247,12 @@ class RydaDatabaseHelper private constructor(context: Context) :
                 """
                 CREATE TABLE IF NOT EXISTS rider_profile (
                     id TEXT PRIMARY KEY,
+                    username TEXT DEFAULT '',
                     display_name TEXT NOT NULL,
                     bio TEXT,
                     city TEXT,
                     avatar_url TEXT DEFAULT '',
+                    date_joined TEXT DEFAULT '',
                     is_profile_public INTEGER DEFAULT 0,
                     total_rides INTEGER DEFAULT 0,
                     total_distance_km REAL DEFAULT 0,
@@ -914,6 +924,10 @@ class RydaDatabaseHelper private constructor(context: Context) :
             if (cursor.moveToFirst()) {
                 val avatarIdx = cursor.getColumnIndex("avatar_url")
                 val avatar = if (avatarIdx != -1) cursor.getString(avatarIdx) ?: "" else ""
+                val usernameIdx = cursor.getColumnIndex("username")
+                val uname = if (usernameIdx != -1) cursor.getString(usernameIdx) ?: "" else ""
+                val dateJoinedIdx = cursor.getColumnIndex("date_joined")
+                val dJoined = if (dateJoinedIdx != -1) cursor.getString(dateJoinedIdx) ?: "" else ""
                 val tagIdIdx = cursor.getColumnIndex("active_tag_id")
                 val tagId = if (tagIdIdx != -1) cursor.getString(tagIdIdx) else null
                 val tagNameIdx = cursor.getColumnIndex("active_tag_name")
@@ -921,10 +935,12 @@ class RydaDatabaseHelper private constructor(context: Context) :
 
                 return RiderProfile(
                     id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                    username = uname,
                     displayName = cursor.getString(cursor.getColumnIndexOrThrow("display_name")),
                     bio = cursor.getString(cursor.getColumnIndexOrThrow("bio")),
                     city = cursor.getString(cursor.getColumnIndexOrThrow("city")),
                     avatarUrl = avatar,
+                    dateJoined = dJoined,
                     isProfilePublic = cursor.getInt(cursor.getColumnIndexOrThrow("is_profile_public")) == 1,
                     totalRides = cursor.getInt(cursor.getColumnIndexOrThrow("total_rides")),
                     totalDistanceKm = cursor.getDouble(cursor.getColumnIndexOrThrow("total_distance_km")),
@@ -942,10 +958,12 @@ class RydaDatabaseHelper private constructor(context: Context) :
         val targetId = if (profile.id.isNotBlank()) profile.id else "rider_local_1"
         val values = ContentValues().apply {
             put("id", targetId)
+            put("username", profile.username)
             put("display_name", profile.displayName)
             put("bio", profile.bio)
             put("city", profile.city)
             put("avatar_url", profile.avatarUrl)
+            put("date_joined", profile.dateJoined)
             put("is_profile_public", if (profile.isProfilePublic) 1 else 0)
             put("total_rides", profile.totalRides)
             put("total_distance_km", profile.totalDistanceKm)

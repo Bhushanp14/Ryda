@@ -208,11 +208,20 @@ fun CommunityScreen(
                     }
                 }
             } else if (posts.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(imageVector = Icons.Default.TwoWheeler, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = "No community posts yet", color = TextSecondary, fontSize = 14.sp)
+                        Text(
+                            text = if (selectedTab == "following") {
+                                "You're not following anyone yet. Discover riders in the Community tab!"
+                            } else {
+                                "No community posts yet"
+                            },
+                            color = TextSecondary,
+                            fontSize = 14.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 }
             } else {
@@ -680,28 +689,53 @@ fun CreatePostSheetContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Post Type Switcher
+        // Post Type Switcher with helper descriptions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = { postType = "RIDE" },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (postType == "RIDE") MotoOrange else SurfaceCard),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Share Ride", color = if (postType == "RIDE") Color.White else TextSecondary, fontSize = 12.sp)
+                Text(
+                    "Share Ride",
+                    color = if (postType == "RIDE") Color.White else TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
             }
             Button(
                 onClick = { postType = "THOUGHT" },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (postType == "THOUGHT") MotoOrange else SurfaceCard),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Photo / Thought", color = if (postType == "THOUGHT") Color.White else TextSecondary, fontSize = 12.sp)
+                Text(
+                    "Photo / Thought",
+                    color = if (postType == "THOUGHT") Color.White else TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = if (postType == "RIDE") {
+                "Attach telemetry charts, elevation profiles, and route map from your garage."
+            } else {
+                "Share a motorcycle photo, road story, or quick update with the community."
+            },
+            color = TextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 

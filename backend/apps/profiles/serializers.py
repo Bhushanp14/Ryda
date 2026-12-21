@@ -24,7 +24,7 @@ class RiderProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ('total_rides', 'total_distance_km', 'total_time_hours')
 
     def get_date_joined(self, obj):
-        return obj.user.date_joined.strftime("%b %Y") if obj.user.date_joined else "Jan 2024"
+        return obj.user.date_joined.strftime("%b %Y") if obj.user.date_joined else ""
 
     def get_followers_count(self, obj):
         return getattr(obj.user, 'followers', None).count() if hasattr(obj.user, 'followers') else 0

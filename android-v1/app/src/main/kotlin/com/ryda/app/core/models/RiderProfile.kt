@@ -6,12 +6,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RiderProfile(
     val id: String = "rider_local_1",
-    val username: String = "rider",
+    val username: String = "",
     @SerialName("display_name") val displayName: String = "Ryda Rider",
     val bio: String = "Motorcycle enthusiast exploring the highways and mountain passes.",
     val city: String = "Bengaluru, India",
     @SerialName("avatar_url") val avatarUrl: String = "",
-    @SerialName("date_joined") val dateJoined: String = "Jan 2024",
+    @SerialName("date_joined") val dateJoined: String = "",
     @SerialName("is_profile_public") val isProfilePublic: Boolean = false,
     @SerialName("followers_count") val followersCount: Int = 0,
     @SerialName("following_count") val followingCount: Int = 0,

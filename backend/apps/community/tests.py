@@ -13,9 +13,21 @@ class CommunityApiTests(TestCase):
         self.client.force_authenticate(user=self.user1)
 
     def test_feed_listing(self):
-        response = self.client.get('/api/v1/community/feed/')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 1)
+        # Following tab returns empty when user follows nobody
+        res_empty = self.client.get('/api/v1/community/feed/?tab=following')
+        self.assertEqual(res_empty.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_empty.data), 0)
+
+        # Discover tab returns all posts
+        res_discover = self.client.get('/api/v1/community/feed/?tab=discover')
+        self.assertEqual(res_discover.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(res_discover.data), 1)
+
+        # Following tab returns followed user's post once followed
+        RiderFollow.objects.create(follower=self.user1, following=self.user2)
+        res_following = self.client.get('/api/v1/community/feed/?tab=following')
+        self.assertEqual(res_following.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_following.data), 1)
 
     def test_like_toggle(self):
         # Like

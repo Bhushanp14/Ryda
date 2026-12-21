@@ -23,11 +23,14 @@ class PostFeedView(views.APIView):
         else:
             tab = request.query_params.get('tab', 'following').lower()
             if tab == 'following' and request.user.is_authenticated:
-                following_user_ids = RiderFollow.objects.filter(follower=request.user).values_list('following_id', flat=True)
-                allowed_ids = list(following_user_ids) + [request.user.id]
-                posts = Post.objects.filter(author_id__in=allowed_ids).select_related('author', 'ride', 'ride__motorcycle')
-                if not posts.exists():
-                    posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
+                following_user_ids = list(
+                    RiderFollow.objects.filter(follower=request.user).values_list('following_id', flat=True)
+                )
+                if not following_user_ids:
+                    posts = Post.objects.none()
+                else:
+                    allowed_ids = following_user_ids + [request.user.id]
+                    posts = Post.objects.filter(author_id__in=allowed_ids).select_related('author', 'ride', 'ride__motorcycle')
             else:
                 posts = Post.objects.all().select_related('author', 'ride', 'ride__motorcycle')
 

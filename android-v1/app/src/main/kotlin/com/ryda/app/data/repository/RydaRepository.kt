@@ -428,12 +428,14 @@ class RydaRepository private constructor(private val context: Context) {
                     bio = p.bio,
                     city = p.city,
                     avatarUrl = p.avatarUrl,
+                    dateJoined = p.dateJoined.ifBlank { currentLocal.dateJoined },
                     isProfilePublic = p.isProfilePublic,
                     totalRides = p.totalRides,
                     totalDistanceKm = p.totalDistanceKm,
                     totalTimeHours = p.totalTimeHours
                 )
                 db.updateProfile(updatedLocal)
+                _riderProfile.value = updatedLocal
                 logRestore("Profile successfully restored and persisted (display_name=${updatedLocal.displayName}, rides=${updatedLocal.totalRides}).")
                 ModuleRestoreResult(
                     moduleName = "Profile",

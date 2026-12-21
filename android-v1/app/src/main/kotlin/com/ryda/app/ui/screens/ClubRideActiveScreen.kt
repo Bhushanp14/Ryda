@@ -2,8 +2,21 @@ package com.ryda.app.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +71,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private val PARTICIPANT_MARKER_HUES = listOf(
+    BitmapDescriptorFactory.HUE_CYAN,
+    BitmapDescriptorFactory.HUE_GREEN,
+    BitmapDescriptorFactory.HUE_VIOLET,
+    BitmapDescriptorFactory.HUE_YELLOW,
+    BitmapDescriptorFactory.HUE_MAGENTA,
+    BitmapDescriptorFactory.HUE_ROSE,
+    BitmapDescriptorFactory.HUE_BLUE
+)
+
+private fun isDeviceLocationEnabled(context: Context): Boolean {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+    return LocationManagerCompat.isLocationEnabled(lm)
+}
+
 data class SosAlertData(
     val eventId: String,
     val userId: Int,
@@ -86,6 +114,41 @@ fun ClubRideActiveScreen(
 
     val trackingState by RideTrackingService.trackingState.collectAsState()
     val liveState by LiveLocationService.liveState.collectAsState()
+
+    var isLocationEnabled by remember { mutableStateOf(isDeviceLocationEnabled(context)) }
+    val gpsDisabled = !isLocationEnabled
+
+    val locationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) {
+        isLocationEnabled = isDeviceLocationEnabled(context)
+    }
+
+    fun requestEnableGps() {
+        val locReq = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L).build()
+        val settingsReq = LocationSettingsRequest.Builder()
+            .addLocationRequest(locReq)
+            .setAlwaysShow(true)
+            .build()
+        LocationServices.getSettingsClient(context)
+            .checkLocationSettings(settingsReq)
+            .addOnSuccessListener {
+                isLocationEnabled = isDeviceLocationEnabled(context)
+            }
+            .addOnFailureListener { ex ->
+                if (ex is ResolvableApiException) {
+                    try {
+                        locationSettingsLauncher.launch(
+                            IntentSenderRequest.Builder(ex.resolution).build()
+                        )
+                    } catch (_: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    }
+                } else {
+                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+            }
+    }
 
     var isSessionPaused by remember(session.status) { mutableStateOf(session.status == "PAUSED") }
     var isTogglingPause by remember { mutableStateOf(false) }
@@ -259,7 +322,10 @@ fun ClubRideActiveScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> try { navigationView.onStart() } catch (_: Exception) {}
-                Lifecycle.Event.ON_RESUME -> try { navigationView.onResume() } catch (_: Exception) {}
+                Lifecycle.Event.ON_RESUME -> {
+                    isLocationEnabled = isDeviceLocationEnabled(context)
+                    try { navigationView.onResume() } catch (_: Exception) {}
+                }
                 Lifecycle.Event.ON_PAUSE -> try { navigationView.onPause() } catch (_: Exception) {}
                 Lifecycle.Event.ON_STOP -> try { navigationView.onStop() } catch (_: Exception) {}
                 Lifecycle.Event.ON_DESTROY -> try { navigationView.onDestroy() } catch (_: Exception) {}
@@ -383,12 +449,13 @@ fun ClubRideActiveScreen(
 
         val otherRiders = liveState.participantLocations.values
         otherRiders.forEach { p ->
+            val markerHue = PARTICIPANT_MARKER_HUES[kotlin.math.abs(p.userId) % PARTICIPANT_MARKER_HUES.size]
             val marker = map.addMarker(
                 MarkerOptions()
                     .position(LatLng(p.lat, p.lng))
                     .title(p.username)
                     .snippet("Speed: ${p.speedKmh.toInt()} km/h")
-                    .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE))
+                    .icon(BitmapDescriptorFactory.defaultMarker(markerHue))
             )
             if (marker != null) {
                 participantMarkers.add(marker)
@@ -512,10 +579,64 @@ fun ClubRideActiveScreen(
 
         // Full-Screen Google Navigation SDK NavigationView + SOS Overlay Button
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                factory = { navigationView },
-                modifier = Modifier.fillMaxSize()
-            )
+            if (gpsDisabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AsphaltBlack)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CarbonDark)
+                            .border(1.dp, MotoOrange.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOff,
+                            contentDescription = null,
+                            tint = MotoOrange,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "Location Services Required to View Live Group Map",
+                            color = TextPrimary,
+                            style = Typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            text = "Turn on your device GPS so RYDA can show your position and other riders on the live group map.",
+                            color = TextSecondary,
+                            style = Typography.bodySmall,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Button(
+                            onClick = { requestEnableGps() },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MotoOrange,
+                                contentColor = AsphaltBlack
+                            )
+                        ) {
+                            Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Enable GPS", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                AndroidView(
+                    factory = { navigationView },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             // Prominent Circular Red SOS Button Overlay on Map
             Box(

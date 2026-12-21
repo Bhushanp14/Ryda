@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +80,7 @@ fun ActiveRideScreen(
     onResumeTracking: () -> Unit,
     onFinishTracking: () -> Unit,
     onDiscardTracking: () -> Unit,
+    onAddMotorcycle: () -> Unit = {},
     onCloseHud: () -> Unit
 ) {
     var showFinishDialog by remember { mutableStateOf(false) }
@@ -390,7 +392,8 @@ fun ActiveRideScreen(
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Change ▾", color = SafetyAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    val bikeButtonText = if (selectedBike != null) "Change ▾" else "Select / Add Bike"
+                    Text(bikeButtonText, color = SafetyAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -402,7 +405,7 @@ fun ActiveRideScreen(
                 onClick = { onStartTracking(selectedBikeId) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp),
+                    .defaultMinSize(minHeight = 56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SafetyAmber,
@@ -415,7 +418,9 @@ fun ActiveRideScreen(
                     text = "START RECORDING",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.sp
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
         } else {
@@ -430,7 +435,7 @@ fun ActiveRideScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp),
+                        .defaultMinSize(minHeight = 56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (trackingState.isPaused) HighVisLime else SafetyAmber,
@@ -445,7 +450,9 @@ fun ActiveRideScreen(
                     Text(
                         text = if (trackingState.isPaused) "RESUME" else "PAUSE",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
 
@@ -454,7 +461,7 @@ fun ActiveRideScreen(
                     onClick = { showFinishDialog = true },
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp),
+                        .defaultMinSize(minHeight = 56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SurfaceElevated,
@@ -466,7 +473,9 @@ fun ActiveRideScreen(
                     Text(
                         text = "FINISH",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
             }
@@ -573,29 +582,69 @@ fun ActiveRideScreen(
             onDismissRequest = { showBikeSelectDialog = false },
             title = { Text("Select Motorcycle for Ride", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    motorcycles.forEach { bike ->
-                        val isSelected = bike.id == selectedBikeId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) SurfaceElevated else SurfaceCard)
-                                .border(1.dp, if (isSelected) SafetyAmber else BorderSubtle, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    selectedBikeId = bike.id
-                                    showBikeSelectDialog = false
-                                }
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                if (motorcycles.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DirectionsBike,
+                            contentDescription = null,
+                            tint = SafetyAmber,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = "No motorcycle available. Please add a bike to your garage.",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Button(
+                            onClick = {
+                                showBikeSelectDialog = false
+                                onAddMotorcycle()
+                            },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SafetyAmber,
+                                contentColor = AsphaltBlack
+                            )
                         ) {
-                            Column {
-                                Text(text = bike.displayName, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(text = "${bike.year} • ${bike.engineCc} cc", color = TextSecondary, fontSize = 11.sp)
-                            }
-                            if (isSelected) {
-                                Text("DEFAULT ✓", color = SafetyAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "+ Add Motorcycle",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        motorcycles.forEach { bike ->
+                            val isSelected = bike.id == selectedBikeId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) SurfaceElevated else SurfaceCard)
+                                    .border(1.dp, if (isSelected) SafetyAmber else BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedBikeId = bike.id
+                                        showBikeSelectDialog = false
+                                    }
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(text = bike.displayName, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text(text = "${bike.year} • ${bike.engineCc} cc", color = TextSecondary, fontSize = 11.sp)
+                                }
+                                if (isSelected) {
+                                    Text("DEFAULT ✓", color = SafetyAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
