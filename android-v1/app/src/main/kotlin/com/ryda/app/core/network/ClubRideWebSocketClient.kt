@@ -36,6 +36,8 @@ class ClubRideWebSocketClient(
     private val onSessionEvent: (String) -> Unit = {}
 ) {
     var onSosAlert: ((eventId: String, userId: Int, displayName: String, lat: Double, lng: Double, accuracy: Float, timestampIso: String) -> Unit)? = null
+    var onSosAcknowledged: ((eventId: String, acknowledgedByNames: List<String>, status: String) -> Unit)? = null
+    var onSosResolved: ((eventId: String, status: String) -> Unit)? = null
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
@@ -115,11 +117,24 @@ class ClubRideWebSocketClient(
         })
     }
 
+    fun reconnectNow() {
+        if (intentionallyClosed) return
+        reconnectJob?.cancel()
+        reconnectAttempt = 0
+        try {
+            webSocket?.cancel()
+        } catch (_: Exception) {}
+        webSocket = null
+        openSocket()
+    }
+
     private fun scheduleReconnect() {
         if (intentionallyClosed) return
         _connectionState.value = WsConnectionState.RECONNECTING
         reconnectAttempt++
-        val delayMs = (2000L * (1 shl minOf(reconnectAttempt - 1, 3))).coerceAtMost(15_000L)
+        val baseDelayMs = (2000L * (1 shl minOf(reconnectAttempt - 1, 3))).coerceAtMost(15_000L)
+        val jitterMs = (0L..900L).random()
+        val delayMs = baseDelayMs + jitterMs
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(delayMs)
@@ -190,13 +205,35 @@ class ClubRideWebSocketClient(
                         json.optString("timestamp")
                     )
                 }
+                "sos_acknowledged" -> {
+                    val eventId = json.optString("event_id")
+                    val status = json.optString("status")
+                    val arr = json.optJSONArray("acknowledged_by")
+                    val names = buildList {
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val obj = arr.optJSONObject(i) ?: continue
+                                val name = obj.optString("display_name").ifBlank { obj.optString("username") }
+                                if (name.isNotBlank()) add(name)
+                            }
+                        }
+                    }
+                    onSosAcknowledged?.invoke(eventId, names, status)
+                }
+                "sos_resolved" -> {
+                    onSosResolved?.invoke(
+                        json.optString("event_id"),
+                        json.optString("status")
+                    )
+                }
             }
         } catch (_: Exception) {}
     }
 
-    fun sendSosAlert(lat: Double, lng: Double, accuracy: Float = 0f) {
+    fun sendSosAlert(lat: Double, lng: Double, accuracy: Float = 0f, eventId: String? = null) {
         val payload = JSONObject().apply {
             put("type", "sos_alert")
+            if (!eventId.isNullOrBlank()) put("event_id", eventId)
             put("lat", lat)
             put("lng", lng)
             put("accuracy", accuracy.toDouble())

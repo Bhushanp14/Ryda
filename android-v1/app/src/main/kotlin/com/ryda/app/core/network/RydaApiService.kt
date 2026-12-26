@@ -274,6 +274,42 @@ data class OnboardingRequest(
 )
 
 @Serializable
+data class SosAckUserDto(
+    @SerialName("user_id") val userId: Int,
+    val username: String = "",
+    @SerialName("display_name") val displayName: String = ""
+)
+
+@Serializable
+data class SosEventDto(
+    val id: String,
+    @SerialName("session_id") val sessionId: String = "",
+    @SerialName("user_id") val userId: Int = 0,
+    val username: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val accuracy: Float = 0f,
+    val status: String = "ACTIVE",
+    val timestamp: String = "",
+    @SerialName("acknowledged_by") val acknowledgedBy: List<SosAckUserDto> = emptyList()
+)
+
+@Serializable
+data class SosCreateRequest(
+    @SerialName("event_id") val eventId: String? = null,
+    val lat: Double,
+    val lng: Double,
+    val accuracy: Float = 0f
+)
+
+@Serializable
+data class PostViewsRequest(
+    @SerialName("post_ids") val postIds: List<String>,
+    val tab: String = "discover"
+)
+
+@Serializable
 data class OnboardingResponse(
     val message: String = "",
     @SerialName("onboarding_completed") val onboardingCompleted: Boolean = false,
@@ -415,6 +451,27 @@ interface RydaApiService {
 
     @POST("community/riders/{id}/follow/")
     suspend fun toggleRiderFollow(@Path("id") id: Int): Response<FollowResponse>
+
+    @DELETE("community/posts/{id}/")
+    suspend fun deleteCommunityPost(@Path("id") id: String): Response<Map<String, String>>
+
+    @POST("community/posts/views/")
+    suspend fun logPostViews(@Body body: PostViewsRequest): Response<Map<String, Int>>
+
+    @POST("community/posts/{id}/share/")
+    suspend fun logPostShare(
+        @Path("id") id: String,
+        @Body body: Map<String, String> = mapOf("channel" to "android_share")
+    ): Response<Map<String, String>>
+
+    @POST("community/posts/{id}/hide/")
+    suspend fun hideCommunityPost(@Path("id") id: String): Response<Map<String, String>>
+
+    @POST("community/posts/{id}/report/")
+    suspend fun reportCommunityPost(@Path("id") id: String, @Body body: Map<String, String>): Response<Map<String, String>>
+
+    @POST("community/riders/{id}/block/")
+    suspend fun blockRider(@Path("id") id: Int): Response<Map<String, String>>
 
     // ── Phase 6: Clubs & Organised Events ──────────────────────────────────────
     @GET("clubs/eligibility/")
@@ -589,6 +646,34 @@ interface RydaApiService {
         @Path("sessionId") sessionId: String,
         @Body body: ClubRideLocationUpdateRequest
     ): Response<Map<String, String>>
+
+    @GET("clubs/{clubId}/rides/{sessionId}/sos/")
+    suspend fun getClubRideSosEvents(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String
+    ): Response<List<SosEventDto>>
+
+    @POST("clubs/{clubId}/rides/{sessionId}/sos/")
+    suspend fun triggerClubRideSos(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String,
+        @Body body: SosCreateRequest
+    ): Response<SosEventDto>
+
+    @POST("clubs/{clubId}/rides/{sessionId}/sos/{sosId}/acknowledge/")
+    suspend fun acknowledgeClubRideSos(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String,
+        @Path("sosId") sosId: String
+    ): Response<SosEventDto>
+
+    @POST("clubs/{clubId}/rides/{sessionId}/sos/{sosId}/resolve/")
+    suspend fun resolveClubRideSos(
+        @Path("clubId") clubId: String,
+        @Path("sessionId") sessionId: String,
+        @Path("sosId") sosId: String,
+        @Body body: Map<String, Boolean>
+    ): Response<SosEventDto>
 
     // ── Phase 7: Achievements & Notifications ──────────────────────────────────
     @GET("achievements/")

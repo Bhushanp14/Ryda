@@ -8,10 +8,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import java.util.UUID
 import com.google.android.gms.location.*
 import com.ryda.app.MainActivity
 import com.ryda.app.core.auth.TokenDataStore
@@ -36,6 +41,14 @@ data class SosAlertEvent(
     val receivedAtMs: Long = System.currentTimeMillis()
 )
 
+data class OwnSosState(
+    val eventId: String,
+    val status: String = "ACTIVE",
+    val acknowledgedBy: List<String> = emptyList(),
+    val isDeliveredToServer: Boolean = false,
+    val isRetrying: Boolean = true
+)
+
 data class LiveSharingState(
     val isActive: Boolean = false,
     val sessionId: String? = null,
@@ -46,7 +59,8 @@ data class LiveSharingState(
     val connectionState: WsConnectionState = WsConnectionState.DISCONNECTED,
     val participantLocations: Map<Int, LiveParticipantLocation> = emptyMap(),
     val lastSessionEvent: String? = null,
-    val lastSosAlert: SosAlertEvent? = null
+    val lastSosAlert: SosAlertEvent? = null,
+    val activeOwnSos: OwnSosState? = null
 )
 
 class LiveLocationService : Service() {
@@ -58,6 +72,9 @@ class LiveLocationService : Service() {
     private var collectorJob: Job? = null
     private var healthCheckJob: Job? = null
     private var restPollingJob: Job? = null
+    private var sosRetryJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val seenSosIds = mutableSetOf<String>()
     private var sessionStartedAtMs: Long = 0L
 
     @Volatile private var lastLat: Double = 0.0
@@ -74,6 +91,8 @@ class LiveLocationService : Service() {
         const val ACTION_STOP = "ACTION_STOP_LIVE_LOCATION"
         const val ACTION_SET_SHARING = "ACTION_SET_SHARING"
         const val ACTION_SEND_SOS = "ACTION_SEND_SOS"
+        const val ACTION_ACK_SOS = "ACTION_ACK_SOS"
+        const val ACTION_RESOLVE_SOS = "ACTION_RESOLVE_SOS"
 
         const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
         const val EXTRA_CLUB_ID = "EXTRA_CLUB_ID"
@@ -119,6 +138,22 @@ class LiveLocationService : Service() {
                 putExtra("lat", lat)
                 putExtra("lng", lng)
                 putExtra("accuracy", accuracy)
+            }
+            context.startService(intent)
+        }
+
+        fun acknowledgeSos(context: Context, sosId: String) {
+            val intent = Intent(context, LiveLocationService::class.java).apply {
+                action = ACTION_ACK_SOS
+                putExtra("sos_id", sosId)
+            }
+            context.startService(intent)
+        }
+
+        fun resolveOwnSos(context: Context, falseAlarm: Boolean = true) {
+            val intent = Intent(context, LiveLocationService::class.java).apply {
+                action = ACTION_RESOLVE_SOS
+                putExtra("false_alarm", falseAlarm)
             }
             context.startService(intent)
         }
@@ -185,7 +220,34 @@ class LiveLocationService : Service() {
                 val lat = intent.getDoubleExtra("lat", 0.0)
                 val lng = intent.getDoubleExtra("lng", 0.0)
                 val acc = intent.getFloatExtra("accuracy", 0.0f)
-                wsClient?.sendSosAlert(lat, lng, acc)
+                dispatchReliableSos(lat, lng, acc)
+            }
+            ACTION_ACK_SOS -> {
+                val sosId = intent.getStringExtra("sos_id") ?: return START_NOT_STICKY
+                val state = _liveState.value
+                val clubId = state.clubId
+                val sessionId = state.sessionId
+                if (!clubId.isNullOrBlank() && !sessionId.isNullOrBlank()) {
+                    serviceScope.launch {
+                        RydaRepository.getInstance(applicationContext)
+                            .acknowledgeClubRideSos(clubId, sessionId, sosId)
+                    }
+                }
+            }
+            ACTION_RESOLVE_SOS -> {
+                val falseAlarm = intent.getBooleanExtra("false_alarm", true)
+                val state = _liveState.value
+                val ownSos = state.activeOwnSos
+                val clubId = state.clubId
+                val sessionId = state.sessionId
+                sosRetryJob?.cancel()
+                _liveState.value = state.copy(activeOwnSos = null)
+                if (ownSos != null && !clubId.isNullOrBlank() && !sessionId.isNullOrBlank()) {
+                    serviceScope.launch {
+                        RydaRepository.getInstance(applicationContext)
+                            .resolveClubRideSos(clubId, sessionId, ownSos.eventId, falseAlarm)
+                    }
+                }
             }
             ACTION_STOP -> {
                 stopLiveSession()
@@ -239,12 +301,38 @@ class LiveLocationService : Service() {
                 }
             ).apply {
                 onSosAlert = { eventId, userId, displayName, lat, lng, accuracy, timestamp ->
+                    if (eventId.isNotBlank()) seenSosIds.add(eventId)
                     _liveState.value = _liveState.value.copy(
                         lastSosAlert = SosAlertEvent(eventId, userId, displayName, lat, lng, accuracy, timestamp)
                     )
+                    showSosBackupNotification(displayName, lat, lng)
+                }
+                onSosAcknowledged = { eventId, ackNames, status ->
+                    val own = _liveState.value.activeOwnSos
+                    if (own != null && own.eventId == eventId) {
+                        _liveState.value = _liveState.value.copy(
+                            activeOwnSos = own.copy(
+                                acknowledgedBy = ackNames,
+                                status = status,
+                                isDeliveredToServer = true,
+                                isRetrying = false
+                            )
+                        )
+                    }
+                }
+                onSosResolved = { eventId, _ ->
+                    val currentAlert = _liveState.value.lastSosAlert
+                    if (currentAlert != null && currentAlert.eventId == eventId) {
+                        _liveState.value = _liveState.value.copy(lastSosAlert = null)
+                    }
+                    val own = _liveState.value.activeOwnSos
+                    if (own != null && own.eventId == eventId) {
+                        _liveState.value = _liveState.value.copy(activeOwnSos = null)
+                    }
                 }
             }
             wsClient = client
+            registerNetworkCallback()
             _liveState.value = LiveSharingState(
                 isActive = true,
                 sessionId = sessionId,
@@ -315,6 +403,50 @@ class LiveLocationService : Service() {
                             _liveState.value = _liveState.value.copy(participantLocations = merged)
                         }
                     }
+
+                    // Poll SOS events as backup for dead zones & ack updates
+                    repo.getClubRideSosEvents(clubId, sessionId).onSuccess { events ->
+                        val ownSos = _liveState.value.activeOwnSos
+                        if (ownSos != null) {
+                            val serverOwn = events.firstOrNull { it.id == ownSos.eventId }
+                            if (serverOwn != null) {
+                                if (serverOwn.status == "RESOLVED" || serverOwn.status == "CANCELLED") {
+                                    _liveState.value = _liveState.value.copy(activeOwnSos = null)
+                                } else {
+                                    val ackNames = serverOwn.acknowledgedBy.map { it.displayName.ifBlank { it.username } }
+                                    _liveState.value = _liveState.value.copy(
+                                        activeOwnSos = ownSos.copy(
+                                            status = serverOwn.status,
+                                            acknowledgedBy = ackNames,
+                                            isDeliveredToServer = true,
+                                            isRetrying = false
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        val currentUsername = repo.riderProfile.value.username
+                        val activeIncoming = events.firstOrNull {
+                            (it.status == "ACTIVE" || it.status == "ACKNOWLEDGED") &&
+                                !it.username.equals(currentUsername, ignoreCase = true)
+                        }
+                        if (activeIncoming != null && seenSosIds.add(activeIncoming.id)) {
+                            val disp = activeIncoming.displayName.ifBlank { activeIncoming.username }
+                            _liveState.value = _liveState.value.copy(
+                                lastSosAlert = SosAlertEvent(
+                                    eventId = activeIncoming.id,
+                                    userId = activeIncoming.userId,
+                                    displayName = disp,
+                                    lat = activeIncoming.lat,
+                                    lng = activeIncoming.lng,
+                                    accuracy = activeIncoming.accuracy,
+                                    timestampIso = activeIncoming.timestamp
+                                )
+                            )
+                            showSosBackupNotification(disp, activeIncoming.lat, activeIncoming.lng)
+                        }
+                    }
                 }
             }
 
@@ -383,13 +515,120 @@ class LiveLocationService : Service() {
         }
     }
 
+    private fun dispatchReliableSos(lat: Double, lng: Double, accuracy: Float) {
+        val state = _liveState.value
+        val eventId = UUID.randomUUID().toString()
+        _liveState.value = state.copy(
+            activeOwnSos = OwnSosState(
+                eventId = eventId,
+                status = "ACTIVE",
+                acknowledgedBy = emptyList(),
+                isDeliveredToServer = false,
+                isRetrying = true
+            )
+        )
+        wsClient?.sendSosAlert(lat, lng, accuracy, eventId)
+
+        val clubId = state.clubId
+        val sessionId = state.sessionId
+        if (clubId.isNullOrBlank() || sessionId.isNullOrBlank()) return
+
+        sosRetryJob?.cancel()
+        sosRetryJob = serviceScope.launch {
+            val repo = RydaRepository.getInstance(applicationContext)
+            val backoffDelays = listOf(0L, 1500L, 3000L, 6000L, 10_000L, 15_000L)
+            for (delayMs in backoffDelays) {
+                if (delayMs > 0L) delay(delayMs)
+                if (_liveState.value.activeOwnSos?.eventId != eventId) return@launch
+                val res = repo.triggerClubRideSos(clubId, sessionId, eventId, lat, lng, accuracy)
+                if (res.isSuccess) {
+                    val dto = res.getOrNull()
+                    val ackNames = dto?.acknowledgedBy?.map { it.displayName.ifBlank { it.username } } ?: emptyList()
+                    val currentOwn = _liveState.value.activeOwnSos
+                    if (currentOwn != null && currentOwn.eventId == eventId) {
+                        _liveState.value = _liveState.value.copy(
+                            activeOwnSos = currentOwn.copy(
+                                isDeliveredToServer = true,
+                                isRetrying = false,
+                                acknowledgedBy = ackNames,
+                                status = dto?.status ?: currentOwn.status
+                            )
+                        )
+                    }
+                    return@launch
+                }
+            }
+            val currentOwn = _liveState.value.activeOwnSos
+            if (currentOwn != null && currentOwn.eventId == eventId) {
+                _liveState.value = _liveState.value.copy(
+                    activeOwnSos = currentOwn.copy(isRetrying = false)
+                )
+            }
+        }
+    }
+
+    private fun showSosBackupNotification(displayName: String, lat: Double, lng: Double) {
+        try {
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val sosChannelId = "ryda_sos_urgent_channel"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    sosChannelId,
+                    "Emergency SOS Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { enableVibration(true) }
+                mgr.createNotificationChannel(ch)
+            }
+            val openIntent = Intent(this, MainActivity::class.java)
+            val pendingOpen = PendingIntent.getActivity(
+                this, 1003, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notif = NotificationCompat.Builder(this, sosChannelId)
+                .setContentTitle("🚨 RIDER SOS: $displayName")
+                .setContentText("Needs help at (${String.format(java.util.Locale.US, "%.4f", lat)}, ${String.format(java.util.Locale.US, "%.4f", lng)})")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingOpen)
+                .build()
+            mgr.notify(1003, notif)
+        } catch (_: Exception) {}
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (_liveState.value.isActive && _liveState.value.connectionState != WsConnectionState.CONNECTED) {
+                        wsClient?.reconnectNow()
+                    }
+                }
+            }
+            networkCallback = cb
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, cb)
+        } catch (_: Exception) {}
+    }
+
     private fun stopLiveSession() {
         try {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (_: Exception) {}
+        networkCallback?.let { cb ->
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
         collectorJob?.cancel()
         healthCheckJob?.cancel()
         restPollingJob?.cancel()
+        sosRetryJob?.cancel()
         wsClient?.disconnect()
         wsClient = null
         _liveState.value = LiveSharingState()

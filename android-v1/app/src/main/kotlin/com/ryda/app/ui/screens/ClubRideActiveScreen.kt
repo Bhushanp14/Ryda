@@ -289,11 +289,19 @@ fun ClubRideActiveScreen(
         }
     }
 
-    // Local marker visibility
+    // Local marker visibility & stale marker clock
     var showOtherRiders by remember { mutableStateOf(true) }
     var navError by remember { mutableStateOf<String?>(null) }
     var hasArrived by remember { mutableStateOf(false) }
     var isReroutingWarning by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(10_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     LaunchedEffect(navigator, soundMode) {
         navigator?.setAudioGuidance(soundMode.toAudioGuidance())
@@ -439,8 +447,8 @@ fun ClubRideActiveScreen(
         )
     }
 
-    // Render other riders' live positions
-    LaunchedEffect(liveState.participantLocations, navMap, showOtherRiders) {
+    // Render other riders' live positions with stale "last seen" indicator
+    LaunchedEffect(liveState.participantLocations, navMap, showOtherRiders, nowMs) {
         val map = navMap ?: return@LaunchedEffect
         participantMarkers.forEach { it.remove() }
         participantMarkers.clear()
@@ -449,12 +457,21 @@ fun ClubRideActiveScreen(
 
         val otherRiders = liveState.participantLocations.values
         otherRiders.forEach { p ->
+            val ageMs = (nowMs - p.receivedAtMs).coerceAtLeast(0L)
+            val isStale = ageMs > 30_000L
+            val snippetText = if (isStale) {
+                val mins = ageMs / 60_000L
+                if (mins >= 1L) "last seen $mins min ago" else "last seen ${ageMs / 1000L}s ago"
+            } else {
+                "Speed: ${p.speedKmh.toInt()} km/h"
+            }
             val markerHue = PARTICIPANT_MARKER_HUES[kotlin.math.abs(p.userId) % PARTICIPANT_MARKER_HUES.size]
             val marker = map.addMarker(
                 MarkerOptions()
                     .position(LatLng(p.lat, p.lng))
                     .title(p.username)
-                    .snippet("Speed: ${p.speedKmh.toInt()} km/h")
+                    .snippet(snippetText)
+                    .alpha(if (isStale) 0.55f else 1f)
                     .icon(BitmapDescriptorFactory.defaultMarker(markerHue))
             )
             if (marker != null) {
@@ -518,6 +535,82 @@ fun ClubRideActiveScreen(
                     contentDescription = "Sound Mode",
                     tint = if (soundMode == NavigationSoundMode.MUTED) TextSecondary else MotoOrange
                 )
+            }
+        }
+
+        // Dead-zone / Reconnecting Banner
+        if (liveState.connectionState == com.ryda.app.core.network.WsConnectionState.RECONNECTING ||
+            liveState.connectionState == com.ryda.app.core.network.WsConnectionState.DISCONNECTED
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SafetyAmber.copy(alpha = 0.16f))
+                    .border(0.5.dp, SafetyAmber.copy(alpha = 0.5f))
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.WifiOff, contentDescription = null, tint = SafetyAmber, modifier = Modifier.size(16.dp))
+                Text(
+                    text = if (liveState.connectionState == com.ryda.app.core.network.WsConnectionState.RECONNECTING) {
+                        "Weak signal / dead zone — reconnecting with backoff..."
+                    } else {
+                        "Offline — using backup polling when signal returns"
+                    },
+                    color = SafetyAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Sender's Active SOS Status + "I'm OK" False-Alarm Action
+        liveState.activeOwnSos?.let { ownSos ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CrimsonRed.copy(alpha = 0.22f))
+                    .border(1.dp, CrimsonRed)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (ownSos.isDeliveredToServer) {
+                            "🚨 SOS ACTIVE • Saved on server"
+                        } else if (ownSos.isRetrying) {
+                            "🚨 SOS SENDING • Retrying..."
+                        } else {
+                            "🚨 SOS ACTIVE • Queued offline"
+                        },
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (ownSos.acknowledgedBy.isEmpty()) {
+                            "Waiting for pack confirmation..."
+                        } else {
+                            "Received by: ${ownSos.acknowledgedBy.joinToString(", ")}"
+                        },
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        LiveLocationService.resolveOwnSos(context, falseAlarm = true)
+                        sosToastMessage = "Marked as I'm OK — SOS cancelled"
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("I'm OK", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -866,8 +959,26 @@ fun ClubRideActiveScreen(
         )
     }
 
-    // SOS Confirmation Dialog
+    // SOS Confirmation Dialog with 5s cancel countdown
     if (showSosConfirmDialog) {
+        var countdown by remember { mutableIntStateOf(5) }
+        val triggerNow = {
+            showSosConfirmDialog = false
+            val lat = currentLat ?: session.startLat ?: 0.0
+            val lng = currentLng ?: session.startLng ?: 0.0
+            LiveLocationService.sendSosAlert(context, lat, lng, trackingState.currentSpeedKmh.toFloat())
+            sosToastMessage = "🚨 SOS Alert Broadcasted to Group Ride!"
+        }
+        LaunchedEffect(showSosConfirmDialog) {
+            while (countdown > 0) {
+                kotlinx.coroutines.delay(1000L)
+                countdown -= 1
+            }
+            if (showSosConfirmDialog) {
+                triggerNow()
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showSosConfirmDialog = false },
             containerColor = CarbonDark,
@@ -875,33 +986,27 @@ fun ClubRideActiveScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = CrimsonRed, modifier = Modifier.size(24.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("TRIGGER EMERGENCY SOS?", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("EMERGENCY SOS (${countdown}s)", color = CrimsonRed, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             },
             text = {
                 Text(
-                    "This will immediately broadcast an urgent emergency alert with your current GPS coordinates to all active participants in this group ride.",
+                    "Sending emergency SOS with your GPS coordinates in $countdown seconds. Tap Cancel if this was accidental.",
                     color = TextSecondary,
                     fontSize = 13.sp
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        showSosConfirmDialog = false
-                        val lat = currentLat ?: session.startLat ?: 0.0
-                        val lng = currentLng ?: session.startLng ?: 0.0
-                        LiveLocationService.sendSosAlert(context, lat, lng, trackingState.currentSpeedKmh.toFloat())
-                        sosToastMessage = "🚨 SOS Alert Broadcasted to Group Ride!"
-                    },
+                    onClick = triggerNow,
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed, contentColor = TextPrimary)
                 ) {
-                    Text("BROADCAST SOS", fontWeight = FontWeight.Bold)
+                    Text("SEND NOW", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSosConfirmDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel ($countdown)", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -943,6 +1048,9 @@ fun ClubRideActiveScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
+                            if (sos.eventId.isNotBlank()) {
+                                LiveLocationService.acknowledgeSos(context, sos.eventId)
+                            }
                             navMap?.animateCamera(
                                 CameraUpdateFactory.newLatLngZoom(
                                     LatLng(sos.lat, sos.lng), 16f
@@ -955,7 +1063,12 @@ fun ClubRideActiveScreen(
                         Text("View on Map", fontWeight = FontWeight.Bold)
                     }
                     Button(
-                        onClick = { activeSosAlert = null },
+                        onClick = {
+                            if (sos.eventId.isNotBlank()) {
+                                LiveLocationService.acknowledgeSos(context, sos.eventId)
+                            }
+                            activeSosAlert = null
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = ForestGreen, contentColor = TextPrimary)
                     ) {
                         Text("Acknowledge", fontWeight = FontWeight.Bold)

@@ -3,6 +3,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from apps.accounts.views import AccountDeletionWebPageView, BetaSignupView
+from apps.community.admin_portal import ryda_admin_dashboard, ryda_admin_login, ryda_admin_logout
 from rest_framework import views, permissions
 from rest_framework.response import Response
 
@@ -26,6 +27,9 @@ class AssetLinksView(views.APIView):
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('ryda-admin/login/', ryda_admin_login, name='ryda-admin-login'),
+    path('ryda-admin/logout/', ryda_admin_logout, name='ryda-admin-logout'),
+    path('ryda-admin/', ryda_admin_dashboard, name='ryda-admin-dashboard'),
     path('.well-known/assetlinks.json', AssetLinksView.as_view(), name='assetlinks-json'),
     path('privacy/delete-account/', AccountDeletionWebPageView.as_view(), name='privacy-delete-account'),
     path('api/v1/beta-signup/', BetaSignupView.as_view(), name='beta-signup'),

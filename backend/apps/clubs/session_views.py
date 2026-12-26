@@ -867,3 +867,215 @@ class ClubRideParticipantLocationsView(views.APIView):
         }
         async_to_sync(_store_position)(str(session.id), request.user.id, payload)
         return Response({'status': 'ok'}, status=status.HTTP_200_OK)
+
+
+def _serialize_sos_event(sos_event):
+    from apps.profiles.models import RiderProfile
+    ack_users = list(sos_event.acknowledged_by.all())
+    profiles = {
+        p.user_id: p.display_name
+        for p in RiderProfile.objects.filter(user__in=ack_users)
+    }
+    rider_profile = RiderProfile.objects.filter(user=sos_event.rider).first()
+    return {
+        'id': str(sos_event.id),
+        'session_id': str(sos_event.session_id),
+        'user_id': sos_event.rider_id,
+        'username': sos_event.rider.username,
+        'display_name': (rider_profile.display_name if rider_profile and rider_profile.display_name else sos_event.rider.username),
+        'lat': sos_event.latitude,
+        'lng': sos_event.longitude,
+        'accuracy': sos_event.accuracy,
+        'status': sos_event.status,
+        'timestamp': sos_event.timestamp.isoformat(),
+        'acknowledged_by': [
+            {
+                'user_id': u.id,
+                'username': u.username,
+                'display_name': profiles.get(u.id) or u.username,
+            }
+            for u in ack_users
+        ],
+    }
+
+
+def _broadcast_ws_event(session_id: str, payload: dict):
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            async_to_sync(channel_layer.group_send)(
+                f'club_ride_{session_id}',
+                {'type': 'broadcast_message', 'payload': payload},
+            )
+    except Exception:
+        pass
+
+
+class ClubRideSosListCreateView(views.APIView):
+    """
+    GET  /api/v1/clubs/<club_id>/rides/<session_id>/sos/
+    POST /api/v1/clubs/<club_id>/rides/<session_id>/sos/
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _authorize(self, request, club_id, session_id):
+        club = _get_club_or_404(club_id)
+        try:
+            _require_member(club, request.user)
+        except PermissionError as e:
+            return None, Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+        session = _get_session_or_404(club, session_id)
+        is_verified = ClubRideParticipant.objects.filter(
+            session=session,
+            user=request.user,
+            status=ParticipantStatus.VERIFIED,
+        ).exists()
+        if not is_verified:
+            return None, Response(
+                {'detail': 'Only verified participants can access SOS alerts.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return session, None
+
+    def get(self, request, club_id, session_id):
+        from .models import ClubRideSosEvent
+        session, err = self._authorize(request, club_id, session_id)
+        if err is not None:
+            return err
+
+        events = (
+            ClubRideSosEvent.objects.filter(session=session)
+            .select_related('rider')
+            .prefetch_related('acknowledged_by')[:20]
+        )
+        return Response([_serialize_sos_event(e) for e in events], status=status.HTTP_200_OK)
+
+    def post(self, request, club_id, session_id):
+        from .models import ClubRideSosEvent, SosStatus
+        session, err = self._authorize(request, club_id, session_id)
+        if err is not None:
+            return err
+
+        try:
+            lat = float(request.data.get('lat', 0.0))
+            lng = float(request.data.get('lng', 0.0))
+            acc = float(request.data.get('accuracy', 0.0))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Valid lat/lng required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        event_id = request.data.get('event_id')
+        sos_event = None
+        if event_id:
+            sos_event = ClubRideSosEvent.objects.filter(id=event_id, session=session).first()
+
+        created = False
+        if sos_event is None:
+            kwargs = {
+                'session': session,
+                'rider': request.user,
+                'latitude': lat,
+                'longitude': lng,
+                'accuracy': acc,
+                'status': SosStatus.ACTIVE,
+            }
+            if event_id:
+                try:
+                    import uuid as _uuid
+                    kwargs['id'] = _uuid.UUID(str(event_id))
+                except ValueError:
+                    pass
+            sos_event = ClubRideSosEvent.objects.create(**kwargs)
+            created = True
+
+        data = _serialize_sos_event(sos_event)
+        if created:
+            _broadcast_ws_event(str(session.id), {
+                'type': 'sos_alert',
+                'event_id': data['id'],
+                'user_id': data['user_id'],
+                'username': data['username'],
+                'display_name': data['display_name'],
+                'lat': data['lat'],
+                'lng': data['lng'],
+                'accuracy': data['accuracy'],
+                'timestamp': data['timestamp'],
+                'status': data['status'],
+            })
+            other_participants = ClubRideParticipant.objects.filter(
+                session=session,
+                status=ParticipantStatus.VERIFIED,
+            ).exclude(user=request.user).select_related('user')
+            notifs = [
+                Notification(
+                    user=p.user,
+                    notification_type=NotificationType.CLUB_RIDE,
+                    title=f"SOS Alert: {data['display_name']}",
+                    message=f"{data['display_name']} triggered an emergency SOS during {session.title} at ({lat:.5f}, {lng:.5f}).",
+                    related_id=str(session.id),
+                )
+                for p in other_participants
+            ]
+            if notifs:
+                Notification.objects.bulk_create(notifs)
+
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class ClubRideSosAcknowledgeView(views.APIView):
+    """POST /api/v1/clubs/<club_id>/rides/<session_id>/sos/<sos_id>/acknowledge/"""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id, session_id, sos_id):
+        from .models import ClubRideSosEvent, SosStatus
+        club = _get_club_or_404(club_id)
+        try:
+            _require_member(club, request.user)
+        except PermissionError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+        session = _get_session_or_404(club, session_id)
+        sos_event = get_object_or_404(ClubRideSosEvent, id=sos_id, session=session)
+
+        sos_event.acknowledged_by.add(request.user)
+        if sos_event.status == SosStatus.ACTIVE and request.user != sos_event.rider:
+            sos_event.status = SosStatus.ACKNOWLEDGED
+            sos_event.save(update_fields=['status', 'updated_at'])
+
+        data = _serialize_sos_event(sos_event)
+        _broadcast_ws_event(str(session.id), {
+            'type': 'sos_acknowledged',
+            'event_id': data['id'],
+            'acknowledged_by': data['acknowledged_by'],
+            'status': data['status'],
+        })
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class ClubRideSosResolveView(views.APIView):
+    """POST /api/v1/clubs/<club_id>/rides/<session_id>/sos/<sos_id>/resolve/"""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, club_id, session_id, sos_id):
+        from .models import ClubRideSosEvent, SosStatus
+        club = _get_club_or_404(club_id)
+        try:
+            _require_member(club, request.user)
+        except PermissionError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_403_FORBIDDEN)
+        session = _get_session_or_404(club, session_id)
+        sos_event = get_object_or_404(ClubRideSosEvent, id=sos_id, session=session)
+
+        new_status = SosStatus.CANCELLED if request.data.get('false_alarm') else SosStatus.RESOLVED
+        sos_event.status = new_status
+        sos_event.resolved_by = request.user
+        sos_event.save(update_fields=['status', 'resolved_by', 'updated_at'])
+
+        data = _serialize_sos_event(sos_event)
+        _broadcast_ws_event(str(session.id), {
+            'type': 'sos_resolved',
+            'event_id': data['id'],
+            'resolved_by': request.user.username,
+            'status': data['status'],
+        })
+        return Response(data, status=status.HTTP_200_OK)

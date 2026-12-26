@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RYDA Admin Console</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0B0E14;
+      color: #F2F4F8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    a { color: inherit; text-decoration: none; }
+    .topbar {
+      background: #16181D;
+      border-bottom: 1px solid #252830;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: #FF6B35; color: #0B0E14;
+      font-weight: 800; font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand-title { font-weight: 800; font-size: 16px; letter-spacing: 0.04em; }
+    .brand-sub { font-size: 12px; color: #9A9DA5; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #9A9DA5; }
+    .btn-outline {
+      border: 1px solid #252830;
+      background: #1F2229;
+      color: #F2F4F8;
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: #16181D;
+      border: 1px solid #252830;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #9A9DA5; }
+    .kpi-val { font-size: 28px; font-weight: 800; margin-top: 4px; }
+    .kpi-orange { color: #FF6B35; }
+    .kpi-cyan { color: #00E5FF; }
+    .kpi-green { color: #10B981; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      border-bottom: 1px solid #252830;
+      padding-bottom: 12px;
+    }
+    .tab {
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #9A9DA5;
+      background: #16181D;
+      border: 1px solid #252830;
+    }
+    .tab.active {
+      background: #FF6B35;
+      color: #0B0E14;
+      border-color: #FF6B35;
+    }
+    .flash {
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6EE7B7;
+    }
+    .flash.warning {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: #FCD34D;
+    }
+    .list { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: #16181D;
+      border: 1px solid #252830;
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-review { background: rgba(245, 158, 11, 0.16); color: #FBBF24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-approved { background: rgba(16, 185, 129, 0.16); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-removed { background: rgba(239, 68, 68, 0.16); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .meta { font-size: 12px; color: #9A9DA5; }
+    .caption {
+      background: #0B0E14;
+      border: 1px solid #252830;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 10px 0;
+      font-size: 14px;
+      color: #E5E7EB;
+    }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .btn {
+      border: none;
+      padding: 9px 16px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-approve { background: #10B981; color: #052E16; }
+    .btn-remove { background: #F59E0B; color: #1F1200; }
+    .btn-delete { background: #EF4444; color: #FFFFFF; }
+    .empty {
+      text-align: center;
+      padding: 48px 20px;
+      background: #16181D;
+      border: 1px dashed #252830;
+      border-radius: 16px;
+      color: #9A9DA5;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">R</div>
+      <div>
+        <div class="brand-title">RYDA ADMIN CONSOLE</div>
+        <div class="brand-sub">App Moderation, Alerts &amp; Safety</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span>Signed in as <strong>@{{ request.user.username }}</strong></span>
+      <a href="/admin/" class="btn-outline">Django Admin</a>
+      <a href="{% url 'ryda-admin-logout' %}" class="btn-outline">Logout</a>
+    </div>
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      {% for msg in messages %}
+        <div class="flash {% if msg.tags == 'warning' %}warning{% endif %}">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Pending Alerts</div>
+        <div class="kpi-val kpi-orange">{{ stats.pending_alerts }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Hidden Posts (Review)</div>
+        <div class="kpi-val kpi-cyan">{{ stats.hidden_posts }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Active Rider Blocks</div>
+        <div class="kpi-val">{{ stats.total_blocks }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Open Beta Feedback</div>
+        <div class="kpi-val">{{ stats.open_feedbacks }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Total Riders / Clubs</div>
+        <div class="kpi-val kpi-green">{{ stats.total_users }} / {{ stats.total_clubs }}</div>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <a href="?tab=alerts" class="tab {% if active_tab == 'alerts' %}active{% endif %}">
+        Pending Alerts ({{ stats.pending_alerts }})
+      </a>
+      <a href="?tab=reports" class="tab {% if active_tab == 'reports' %}active{% endif %}">
+        All Reports
+      </a>
+      <a href="?tab=blocks" class="tab {% if active_tab == 'blocks' %}active{% endif %}">
+        Blocked Riders ({{ stats.total_blocks }})
+      </a>
+      <a href="?tab=feedback" class="tab {% if active_tab == 'feedback' %}active{% endif %}">
+        Beta Feedback ({{ stats.open_feedbacks }})
+      </a>
+    </nav>
+
+    {% if active_tab == 'alerts' %}
+      <div class="list">
+        {% for post in hidden_posts %}
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div style="font-weight: 700; font-size: 15px;">
+                  @{{ post.author.username }}
+                  {% if post.club %}
+                    <span class="meta">• Club: {{ post.club.name }}</span>
+                  {% else %}
+                    <span class="meta">• Explore Feed</span>
+                  {% endif %}
+                </div>
+                <div class="meta">Posted {{ post.created_at|date:"M d, Y H:i" }} • Type: {{ post.post_type }}</div>
+              </div>
+              <span class="badge badge-review">Hidden • Under Review</span>
+            </div>
+
+            <div class="caption">
+              {{ post.caption|default:"(No caption)" }}
+              {% if post.ride %}
+                <div class="meta" style="margin-top: 8px;">
+                  Ride: {{ post.ride.title }} ({{ post.ride.total_distance_km|floatformat:1 }} km)
+                </div>
+              {% endif %}
+              {% if post.image_url %}
+                <div style="margin-top: 10px;">
+                  <img src="{{ post.image_url }}" alt="Post attachment" style="max-height: 180px; border-radius: 8px;" />
+                </div>
+              {% endif %}
+            </div>
+
+            <div class="meta">
+              <strong>Reports:</strong>
+              {% for r in post.reports.all %}
+                <div>• @{{ r.reporter.username }}: "{{ r.reason }}" ({{ r.created_at|timesince }} ago)</div>
+              {% endfor %}
+            </div>
+
+            <div class="actions">
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="alerts" />
+                <input type="hidden" name="post_id" value="{{ post.id }}" />
+                <button type="submit" name="action" value="approve" class="btn btn-approve">Approve &amp; Restore to Feed</button>
+              </form>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="alerts" />
+                <input type="hidden" name="post_id" value="{{ post.id }}" />
+                <button type="submit" name="action" value="remove" class="btn btn-remove">Keep Hidden (Remove)</button>
+              </form>
+              <form method="post" onsubmit="return confirm('Permanently delete this post?');">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="alerts" />
+                <input type="hidden" name="post_id" value="{{ post.id }}" />
+                <button type="submit" name="action" value="delete" class="btn btn-delete">Delete Permanently</button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <div class="empty">No pending reported posts. All clear!</div>
+        {% endfor %}
+      </div>
+
+    {% elif active_tab == 'reports' %}
+      <div class="list">
+        {% for rep in all_reports %}
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <strong>Post by @{{ rep.post.author.username }}</strong>
+                <div class="meta">Reported by @{{ rep.reporter.username }} • "{{ rep.reason }}" • {{ rep.created_at|date:"M d, Y H:i" }}</div>
+              </div>
+              {% if rep.post.moderation_status == 'APPROVED' %}
+                <span class="badge badge-approved">Approved</span>
+              {% elif rep.post.moderation_status == 'REMOVED' %}
+                <span class="badge badge-removed">Removed</span>
+              {% else %}
+                <span class="badge badge-review">Under Review</span>
+              {% endif %}
+            </div>
+            <div class="caption">{{ rep.post.caption|default:"(No caption)" }}</div>
+            <div class="actions">
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="reports" />
+                <input type="hidden" name="post_id" value="{{ rep.post.id }}" />
+                <button type="submit" name="action" value="approve" class="btn btn-approve">Approve</button>
+              </form>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="reports" />
+                <input type="hidden" name="post_id" value="{{ rep.post.id }}" />
+                <button type="submit" name="action" value="remove" class="btn btn-remove">Remove</button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <div class="empty">No post reports yet.</div>
+        {% endfor %}
+      </div>
+
+    {% elif active_tab == 'blocks' %}
+      <div class="list">
+        {% for blk in rider_blocks %}
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <strong>@{{ blk.blocker.username }}</strong> blocked <strong>@{{ blk.blocked_user.username }}</strong>
+                <div class="meta">{{ blk.created_at|date:"M d, Y H:i" }}</div>
+              </div>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="blocks" />
+                <input type="hidden" name="block_id" value="{{ blk.id }}" />
+                <button type="submit" name="action" value="unblock" class="btn-outline">Unblock</button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <div class="empty">No active rider blocks.</div>
+        {% endfor %}
+      </div>
+
+    {% elif active_tab == 'feedback' %}
+      <div class="list">
+        {% for fb in open_feedbacks %}
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <strong>{{ fb.title }}</strong>
+                <div class="meta">{{ fb.feedback_type }} • {{ fb.severity }} • {% if fb.user %}@{{ fb.user.username }}{% else %}Anonymous{% endif %} • {{ fb.created_at|date:"M d, Y H:i" }}</div>
+              </div>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tab" value="feedback" />
+                <input type="hidden" name="feedback_id" value="{{ fb.id }}" />
+                <button type="submit" name="action" value="resolve_feedback" class="btn btn-approve">Mark Resolved</button>
+              </form>
+            </div>
+            <div class="caption">{{ fb.description }}</div>
+          </div>
+        {% empty %}
+          <div class="empty">No open beta feedback items.</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </main>
+</body>
+</html>

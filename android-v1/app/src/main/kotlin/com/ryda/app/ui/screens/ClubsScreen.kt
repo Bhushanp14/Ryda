@@ -343,12 +343,62 @@ fun ClubsScreen(
                             (selectedCity == null || it.city.equals(selectedCity, ignoreCase = true) || it.city.contains(selectedCity!!, ignoreCase = true)) 
                         }
                         if (exploreClubs.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val joinedAllDiscoverable = selectedCity == null && clubs.any { it.isMember }
+                            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(imageVector = Icons.Default.Explore, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(48.dp))
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    Text("No discoverable clubs found", color = TextSecondary, fontSize = 14.sp)
-                                    Text("Try selecting a different city filter", color = TextSecondary, fontSize = 12.sp)
+                                    if (selectedCity != null) {
+                                        Text("No discoverable clubs found in $selectedCity", color = TextSecondary, fontSize = 14.sp)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Try selecting a different city filter", color = TextSecondary, fontSize = 12.sp)
+                                    } else if (joinedAllDiscoverable) {
+                                        Text("You've joined every club", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Start your own chapter and invite riders.", color = TextSecondary, fontSize = 12.sp)
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Button(
+                                            onClick = {
+                                                viewModel.checkEligibility(
+                                                    onEligible = { showCreateDialog = true },
+                                                    onIneligible = { status ->
+                                                        eligibilityStatus = status
+                                                        showLockDialog = true
+                                                    },
+                                                    onError = {
+                                                        android.widget.Toast.makeText(context, "Unable to verify club creation eligibility.", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MotoOrange),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("Create a club", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    } else {
+                                        Text("No discoverable clubs yet", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Be the first to start a riding chapter.", color = TextSecondary, fontSize = 12.sp)
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Button(
+                                            onClick = {
+                                                viewModel.checkEligibility(
+                                                    onEligible = { showCreateDialog = true },
+                                                    onIneligible = { status ->
+                                                        eligibilityStatus = status
+                                                        showLockDialog = true
+                                                    },
+                                                    onError = {
+                                                        android.widget.Toast.makeText(context, "Unable to verify club creation eligibility.", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MotoOrange),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("Create a club", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -657,12 +707,21 @@ fun ClubsScreen(
     }
 }
 
+private fun formatClubPolicy(policy: String): String = when (policy.uppercase()) {
+    "INVITE_ONLY" -> "Invite only"
+    "OPEN" -> "Open"
+    "REQUEST", "REQUEST_TO_JOIN" -> "Request to join"
+    else -> policy.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
 @Composable
 fun ClubCardItem(
     club: Club,
     onClubClick: () -> Unit,
     onJoinClick: () -> Unit
 ) {
+    var showCardMenu by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -677,7 +736,11 @@ fun ClubCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -701,25 +764,74 @@ fun ClubCardItem(
                                 }
                             }
                         }
-                        Text(text = "${club.city} • ${club.policy} Club", color = TextSecondary, fontSize = 11.sp)
+                        Text(text = club.city, color = TextSecondary, fontSize = 11.sp)
                     }
                 }
 
-                // Join Button / Joined Badge
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (club.isMember) SurfaceCard else MotoOrange)
-                        .border(1.dp, if (club.isMember) ForestGreen else MotoOrange, RoundedCornerShape(8.dp))
-                        .clickable { onJoinClick() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (club.isMember) "Joined ✓" else (if (club.policy == "REQUEST") "Request" else "Join"),
-                        color = if (club.isMember) ForestGreen else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                // Join Button (when not member) or Quiet Badge + Menu (when member)
+                if (club.isMember) {
+                    val roleBadge = when (club.myRole) {
+                        "LEADER" -> "Leader"
+                        "CO_LEADER" -> "Co-Leader"
+                        else -> "Joined"
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SurfaceCard)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = roleBadge,
+                                color = if (club.myRole == "LEADER" || club.myRole == "CO_LEADER") MotoOrange else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showCardMenu = true },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Club options",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showCardMenu,
+                                onDismissRequest = { showCardMenu = false },
+                                modifier = Modifier.background(CarbonDark)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Leave club", color = CrimsonRed, fontWeight = FontWeight.SemiBold) },
+                                    onClick = {
+                                        showCardMenu = false
+                                        onJoinClick()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MotoOrange)
+                            .clickable { onJoinClick() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (club.policy == "REQUEST") "Request" else "Join",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
@@ -762,7 +874,7 @@ fun ClubCardItem(
                 ) {
                     Text(text = "Policy", color = TextSecondary, fontSize = 10.sp)
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(text = club.policy, color = ForestGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(text = formatClubPolicy(club.policy), color = ForestGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

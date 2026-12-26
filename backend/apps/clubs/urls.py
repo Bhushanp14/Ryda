@@ -31,6 +31,9 @@ from .session_views import (
     ClubRideCompleteView,
     ClubRideParticipantListView,
     ClubRideParticipantLocationsView,
+    ClubRideSosListCreateView,
+    ClubRideSosAcknowledgeView,
+    ClubRideSosResolveView,
 )
 from .route_views import ClubRideRouteComputeView
 
@@ -67,4 +70,7 @@ urlpatterns = [
     path('<uuid:club_id>/rides/<uuid:session_id>/resume/', ClubRideResumeView.as_view(), name='club-ride-resume'),
     path('<uuid:club_id>/rides/<uuid:session_id>/cancel/', ClubRideCancelView.as_view(), name='club-ride-cancel'),
     path('<uuid:club_id>/rides/<uuid:session_id>/complete/', ClubRideCompleteView.as_view(), name='club-ride-complete'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/sos/', ClubRideSosListCreateView.as_view(), name='club-ride-sos-list-create'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/sos/<uuid:sos_id>/acknowledge/', ClubRideSosAcknowledgeView.as_view(), name='club-ride-sos-ack'),
+    path('<uuid:club_id>/rides/<uuid:session_id>/sos/<uuid:sos_id>/resolve/', ClubRideSosResolveView.as_view(), name='club-ride-sos-resolve'),
 ]

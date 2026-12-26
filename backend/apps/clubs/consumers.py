@@ -207,10 +207,11 @@ class ClubRideLocationConsumer(AsyncWebsocketConsumer):
 
             profile = await self._get_user_profile(self.user)
             disp_name = profile.get('display_name') or self.user.username
+            event_id = await self._persist_sos_event(self.session_id, self.user, lat, lng, acc, data.get('event_id'))
 
             sos_payload = {
                 'type': 'sos_alert',
-                'event_id': data.get('event_id') or str(uuid.uuid4()),
+                'event_id': event_id,
                 'user_id': self.user.id,
                 'username': self.user.username,
                 'display_name': disp_name,
@@ -234,6 +235,29 @@ class ClubRideLocationConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps(event['payload']))
 
     # ── Auth & DB helpers ──────────────────────────────────────────────────────
+
+    @database_sync_to_async
+    def _persist_sos_event(self, session_id: str, user, lat: float, lng: float, acc: float, event_id=None) -> str:
+        from .models import ClubRideSosEvent, SosStatus
+        if event_id:
+            existing = ClubRideSosEvent.objects.filter(id=event_id, session_id=session_id).first()
+            if existing:
+                return str(existing.id)
+        kwargs = {
+            'session_id': session_id,
+            'rider': user,
+            'latitude': lat,
+            'longitude': lng,
+            'accuracy': acc,
+            'status': SosStatus.ACTIVE,
+        }
+        if event_id:
+            try:
+                kwargs['id'] = uuid.UUID(str(event_id))
+            except ValueError:
+                pass
+        obj = ClubRideSosEvent.objects.create(**kwargs)
+        return str(obj.id)
 
     @database_sync_to_async
     def _get_user_profile(self, user):

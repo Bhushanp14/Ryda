@@ -995,7 +995,10 @@ class RydaRepository private constructor(private val context: Context) {
         } catch (_: Exception) {
             null
         }
-        return remote ?: db.getAllCommunityPosts()
+        val blockedIds = getBlockedRiderIds()
+        val hiddenIds = getHiddenPostIds()
+        val list = remote ?: db.getAllCommunityPosts()
+        return list.filter { it.authorId !in blockedIds && it.id !in hiddenIds }
     }
 
     suspend fun createCommunityPost(req: PostCreateRequest): CommunityPost? {
@@ -1055,6 +1058,103 @@ class RydaRepository private constructor(private val context: Context) {
             if (res.isSuccessful) res.body() else null
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun safetyPrefs() = context.getSharedPreferences("ryda_safety_prefs", Context.MODE_PRIVATE)
+
+    fun getBlockedRiderIds(): Set<Int> {
+        val raw = safetyPrefs().getStringSet("blocked_rider_ids", emptySet()) ?: emptySet()
+        return raw.mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun getHiddenPostIds(): Set<String> {
+        return safetyPrefs().getStringSet("hidden_post_ids", emptySet()) ?: emptySet()
+    }
+
+    suspend fun hideCommunityPost(postId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val current = safetyPrefs().getStringSet("hidden_post_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.add(postId)
+        safetyPrefs().edit().putStringSet("hidden_post_ids", current).apply()
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            api.hideCommunityPost(postId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun logPostViews(postIds: List<String>, tab: String) = withContext(Dispatchers.IO) {
+        if (postIds.isEmpty()) return@withContext
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext
+            val api = RetrofitBuilder.getService(tokenDs)
+            api.logPostViews(com.ryda.app.core.network.PostViewsRequest(postIds = postIds, tab = tab))
+        } catch (_: Exception) {}
+    }
+
+    suspend fun logPostShare(postId: String, channel: String = "android_share") = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            if (!tokenDs.isLoggedIn()) return@withContext
+            val api = RetrofitBuilder.getService(tokenDs)
+            api.logPostShare(postId, mapOf("channel" to channel))
+        } catch (_: Exception) {}
+    }
+
+    suspend fun deleteCommunityPost(postId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.deleteCommunityPost(postId)
+            if (res.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reportCommunityPost(postId: String, reason: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.reportCommunityPost(postId, mapOf("reason" to reason))
+            if (res.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun blockRider(userId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        val current = safetyPrefs().getStringSet("blocked_rider_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.add(userId.toString())
+        safetyPrefs().edit().putStringSet("blocked_rider_ids", current).apply()
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            api.blockRider(userId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Local block is already persisted so the user's feed is protected immediately
+            Result.success(Unit)
         }
     }
 
@@ -1365,6 +1465,36 @@ class RydaRepository private constructor(private val context: Context) {
             throw e
         } catch (e: Exception) {
             Result.failure(RuntimeException(e.message ?: "Failed to update club cover image."))
+        }
+    }
+
+    suspend fun updateClubDetails(
+        clubId: String,
+        name: String,
+        description: String,
+        city: String,
+        policy: String
+    ): Result<Club> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val payload = mapOf(
+                "name" to name.trim(),
+                "description" to description.trim(),
+                "city" to city.trim(),
+                "policy" to policy
+            )
+            val res = api.updateClubDetails(clubId, payload)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(RuntimeException(parseApiError(res)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(RuntimeException(e.message ?: "Failed to update club details."))
         }
     }
 
@@ -1771,6 +1901,89 @@ class RydaRepository private constructor(private val context: Context) {
 
     suspend fun getOnboardingStatus(): Boolean =
         getOnboardingStatusResult() is OnboardingStatusResult.Completed
+
+    suspend fun triggerClubRideSos(
+        clubId: String,
+        sessionId: String,
+        eventId: String,
+        lat: Double,
+        lng: Double,
+        accuracy: Float
+    ): Result<com.ryda.app.core.network.SosEventDto> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.triggerClubRideSos(
+                clubId,
+                sessionId,
+                com.ryda.app.core.network.SosCreateRequest(eventId = eventId, lat = lat, lng = lng, accuracy = accuracy)
+            )
+            val body = res.body()
+            if (res.isSuccessful && body != null) Result.success(body)
+            else Result.failure(RuntimeException(parseApiError(res)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getClubRideSosEvents(
+        clubId: String,
+        sessionId: String
+    ): Result<List<com.ryda.app.core.network.SosEventDto>> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.getClubRideSosEvents(clubId, sessionId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) Result.success(body)
+            else Result.failure(RuntimeException(parseApiError(res)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun acknowledgeClubRideSos(
+        clubId: String,
+        sessionId: String,
+        sosId: String
+    ): Result<com.ryda.app.core.network.SosEventDto> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.acknowledgeClubRideSos(clubId, sessionId, sosId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) Result.success(body)
+            else Result.failure(RuntimeException(parseApiError(res)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveClubRideSos(
+        clubId: String,
+        sessionId: String,
+        sosId: String,
+        falseAlarm: Boolean = true
+    ): Result<com.ryda.app.core.network.SosEventDto> = withContext(Dispatchers.IO) {
+        try {
+            val tokenDs = TokenDataStore.getInstance(context)
+            val api = RetrofitBuilder.getService(tokenDs)
+            val res = api.resolveClubRideSos(clubId, sessionId, sosId, mapOf("false_alarm" to falseAlarm))
+            val body = res.body()
+            if (res.isSuccessful && body != null) Result.success(body)
+            else Result.failure(RuntimeException(parseApiError(res)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun submitOnboarding(
         displayName: String,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,6 +53,8 @@ fun ClubDetailScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val currentProfile by repository.riderProfile.collectAsState()
+    val completedRides by repository.completedRides.collectAsState()
     var currentClub by remember { mutableStateOf(club) }
     var clubPosts by remember { mutableStateOf<List<CommunityPost>>(emptyList()) }
     var isLoadingFeed by remember { mutableStateOf(false) }
@@ -65,6 +68,7 @@ fun ClubDetailScreen(
     var clubRidesError by remember { mutableStateOf<String?>(null) }
     var isGeneratingInvite by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showLeaveClubDialog by remember { mutableStateOf(false) }
 
     var showCreatePostSheet by remember { mutableStateOf(false) }
     var completedRidesForPost by remember { mutableStateOf<List<Ride>>(emptyList()) }
@@ -213,6 +217,16 @@ fun ClubDetailScreen(
 
                         if (currentClub.myRole == "LEADER" || currentClub.myRole == "CO_LEADER") {
                             DropdownMenuItem(
+                                text = { Text("Edit Club Details", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null, tint = MotoOrange)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onOpenGroupInfo(currentClub)
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Invite Member", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
                                     if (isGeneratingInvite) {
@@ -250,11 +264,24 @@ fun ClubDetailScreen(
                                 }
                             )
                         }
+
+                        if (currentClub.isMember) {
+                            DropdownMenuItem(
+                                text = { Text("Leave Club", color = CrimsonRed, fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = CrimsonRed)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showLeaveClubDialog = true
+                                }
+                            )
+                        }
                     }
                 }
             }
 
-            // Club Avatar Logo & Join/Leave Button
+            // Club Avatar Logo & Role Badge / Join Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -283,37 +310,64 @@ fun ClubDetailScreen(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            repository.toggleClubMembership(currentClub.id).fold(
-                                onSuccess = { res ->
-                                    currentClub = currentClub.copy(
-                                        isMember = res.isMember,
-                                        membersCount = res.membersCount
-                                    )
-                                },
-                                onFailure = { err ->
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        err.message ?: "Failed to update membership",
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                if (currentClub.isMember) {
+                    val roleLabel = when (currentClub.myRole) {
+                        "LEADER" -> "Leader"
+                        "CO_LEADER" -> "Co-Leader"
+                        else -> "Joined"
+                    }
+                    val isLeaderRole = currentClub.myRole == "LEADER" || currentClub.myRole == "CO_LEADER"
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceCard)
+                            .border(
+                                1.dp,
+                                if (isLeaderRole) MotoOrange.copy(alpha = 0.5f) else BorderSubtle,
+                                RoundedCornerShape(10.dp)
                             )
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (currentClub.isMember) ForestGreen else MotoOrange
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = if (currentClub.isMember) "Member (Joined) ✓" else (if (currentClub.policy == "REQUEST") "Request to Join" else "Join Club"),
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = roleLabel,
+                            color = if (isLeaderRole) MotoOrange else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            coroutineScope.launch {
+                                repository.toggleClubMembership(currentClub.id).fold(
+                                    onSuccess = { res ->
+                                        currentClub = currentClub.copy(
+                                            isMember = res.isMember,
+                                            membersCount = res.membersCount
+                                        )
+                                    },
+                                    onFailure = { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            err.message ?: "Failed to update membership",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MotoOrange
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = if (currentClub.policy == "REQUEST") "Request to Join" else "Join Club",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -382,7 +436,7 @@ fun ClubDetailScreen(
                         Button(
                             onClick = {
                                 coroutineScope.launch {
-                                    completedRidesForPost = repository.getAllCompletedRides()
+                                    completedRidesForPost = completedRides.ifEmpty { repository.getAllCompletedRides() }
                                     showCreatePostSheet = true
                                 }
                             },
@@ -415,8 +469,11 @@ fun ClubDetailScreen(
                             contentPadding = PaddingValues(bottom = 20.dp)
                         ) {
                             items(clubPosts, key = { it.id }) { post ->
+                                val isOwnPost = currentProfile.username.isNotBlank() &&
+                                    post.authorUsername.equals(currentProfile.username, ignoreCase = true)
                                 CommunityPostCard(
                                     post = post,
+                                    isOwnPost = isOwnPost,
                                     onLikeClick = {
                                         coroutineScope.launch {
                                             val res = repository.togglePostLike(post.id)
@@ -439,12 +496,53 @@ fun ClubDetailScreen(
                                     },
                                     onCommentsClick = {},
                                     onShareClick = {
+                                        coroutineScope.launch {
+                                            repository.logPostShare(post.id)
+                                        }
                                         val shareIntent = Intent().apply {
                                             action = Intent.ACTION_SEND
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
                                         }
                                         context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
+                                    },
+                                    onHideClick = {
+                                        coroutineScope.launch {
+                                            repository.hideCommunityPost(post.id).onSuccess {
+                                                clubPosts = clubPosts.filterNot { it.id == post.id }
+                                                Toast.makeText(context, "Post hidden", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onDeleteClick = {
+                                        coroutineScope.launch {
+                                            repository.deleteCommunityPost(post.id).onSuccess {
+                                                clubPosts = clubPosts.filterNot { it.id == post.id }
+                                                Toast.makeText(context, "Post deleted", Toast.LENGTH_SHORT).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Failed to delete post", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onReportClick = { reason ->
+                                        coroutineScope.launch {
+                                            repository.reportCommunityPost(post.id, reason).onSuccess {
+                                                clubPosts = clubPosts.filterNot { it.id == post.id }
+                                                Toast.makeText(context, "Post reported and hidden for admin review", Toast.LENGTH_SHORT).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Failed to report post", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onBlockClick = {
+                                        coroutineScope.launch {
+                                            repository.blockRider(post.authorId).onSuccess {
+                                                clubPosts = clubPosts.filterNot { it.authorId == post.authorId }
+                                                Toast.makeText(context, "Rider blocked", Toast.LENGTH_SHORT).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Failed to block rider", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     }
                                 )
                             }
@@ -691,6 +789,49 @@ fun ClubDetailScreen(
         }
     }
 
+    if (showLeaveClubDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveClubDialog = false },
+            containerColor = CarbonDark,
+            title = { Text("Leave ${currentClub.name}?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "You will lose access to this club's feed and group ride sessions unless you rejoin.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLeaveClubDialog = false
+                    coroutineScope.launch {
+                        repository.toggleClubMembership(currentClub.id).fold(
+                            onSuccess = { res ->
+                                currentClub = currentClub.copy(
+                                    isMember = res.isMember,
+                                    membersCount = res.membersCount
+                                )
+                                if (!res.isMember) {
+                                    Toast.makeText(context, "Left ${currentClub.name}", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(context, err.message ?: "Failed to leave club", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                }) {
+                    Text("Leave Club", color = CrimsonRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveClubDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
     if (showCreatePostSheet) {
         ModalBottomSheet(
             onDismissRequest = { showCreatePostSheet = false },
@@ -698,6 +839,8 @@ fun ClubDetailScreen(
         ) {
             CreatePostSheetContent(
                 completedRides = completedRidesForPost,
+                clubId = currentClub.id,
+                clubName = currentClub.name,
                 onPublish = { req ->
                     coroutineScope.launch {
                         showCreatePostSheet = false

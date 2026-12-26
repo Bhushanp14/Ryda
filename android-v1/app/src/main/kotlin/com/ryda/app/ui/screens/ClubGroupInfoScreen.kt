@@ -55,6 +55,13 @@ fun ClubGroupInfoScreen(
     var coverUrlInput by remember { mutableStateOf(currentClub.bannerUrl) }
     var isUpdatingCover by remember { mutableStateOf(false) }
 
+    var showEditDetailsDialog by remember { mutableStateOf(false) }
+    var editName by remember(currentClub.id) { mutableStateOf(currentClub.name) }
+    var editDescription by remember(currentClub.id) { mutableStateOf(currentClub.description) }
+    var editCity by remember(currentClub.id) { mutableStateOf(currentClub.city) }
+    var editPolicy by remember(currentClub.id) { mutableStateOf(currentClub.policy) }
+    var isSavingDetails by remember { mutableStateOf(false) }
+
     var memberSelectedForAction by remember { mutableStateOf<ClubMemberItem?>(null) }
     var showRemoveMemberDialog by remember { mutableStateOf(false) }
     var showTransferLeadershipDialog by remember { mutableStateOf(false) }
@@ -240,13 +247,44 @@ fun ClubGroupInfoScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "CLUB DETAILS",
-                        color = MotoOrange,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CLUB DETAILS",
+                            color = MotoOrange,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        if (isLeaderOrCoLeader) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SurfaceCard)
+                                    .clickable {
+                                        editName = currentClub.name
+                                        editDescription = currentClub.description
+                                        editCity = currentClub.city
+                                        editPolicy = currentClub.policy
+                                        showEditDetailsDialog = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Club Details",
+                                    tint = MotoOrange,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text("Edit", color = MotoOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
 
                     if (currentClub.description.isNotBlank()) {
                         Text(
@@ -633,6 +671,130 @@ fun ClubGroupInfoScreen(
     }
 
     // ── DIALOGS ──────────────────────────────────────────────────────────────
+
+    // Edit Club Details Dialog (Leader & Co-Leader)
+    if (showEditDetailsDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSavingDetails) showEditDetailsDialog = false },
+            containerColor = CarbonDark,
+            title = {
+                Text("Edit Club Details", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Club Name", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = MotoOrange,
+                            unfocusedBorderColor = BorderSubtle
+                        )
+                    )
+                    OutlinedTextField(
+                        value = editCity,
+                        onValueChange = { editCity = it },
+                        label = { Text("City / Chapter", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = MotoOrange,
+                            unfocusedBorderColor = BorderSubtle
+                        )
+                    )
+                    OutlinedTextField(
+                        value = editDescription,
+                        onValueChange = { editDescription = it },
+                        label = { Text("Description", fontSize = 12.sp) },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = MotoOrange,
+                            unfocusedBorderColor = BorderSubtle
+                        )
+                    )
+                    Text("Joining Policy", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("OPEN" to "Open", "INVITE_ONLY" to "Invite only").forEach { (key, label) ->
+                            val selected = editPolicy == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) MotoOrange.copy(alpha = 0.2f) else SurfaceCard)
+                                    .border(
+                                        1.dp,
+                                        if (selected) MotoOrange else BorderSubtle,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { editPolicy = key }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) MotoOrange else TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSavingDetails && editName.isNotBlank() && editCity.isNotBlank(),
+                    onClick = {
+                        isSavingDetails = true
+                        coroutineScope.launch {
+                            repository.updateClubDetails(
+                                clubId = currentClub.id,
+                                name = editName,
+                                description = editDescription,
+                                city = editCity,
+                                policy = editPolicy
+                            ).onSuccess { updated ->
+                                currentClub = updated
+                                isSavingDetails = false
+                                showEditDetailsDialog = false
+                                Toast.makeText(context, "Club details updated", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                isSavingDetails = false
+                                Toast.makeText(context, err.message ?: "Failed to update club details", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MotoOrange, contentColor = AsphaltBlack)
+                ) {
+                    if (isSavingDetails) {
+                        CircularProgressIndicator(color = AsphaltBlack, modifier = Modifier.size(16.dp))
+                    } else {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSavingDetails,
+                    onClick = { showEditDetailsDialog = false }
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 
     // Edit Cover URL Dialog
     if (showEditCoverDialog) {

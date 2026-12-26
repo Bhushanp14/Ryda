@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ fun CommunityScreen(
     val isOnline by networkMonitor.isOnline.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
+    val currentProfile by repository.riderProfile.collectAsState()
     var selectedTab by remember { mutableStateOf("discover") }
     var posts by remember { mutableStateOf<List<CommunityPost>>(emptyList()) }
     var rallies by remember { mutableStateOf<List<RidingEvent>>(emptyList()) }
@@ -225,14 +227,33 @@ fun CommunityScreen(
                     }
                 }
             } else {
+                val listState = rememberLazyListState()
+                val loggedViewIds = remember(selectedTab) { mutableSetOf<String>() }
+                LaunchedEffect(posts, selectedTab, listState) {
+                    snapshotFlow {
+                        listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                            posts.getOrNull(item.index)?.id
+                        }
+                    }.collect { visibleIds ->
+                        val newIds = visibleIds.filter { loggedViewIds.add(it) }
+                        if (newIds.isNotEmpty()) {
+                            repository.logPostViews(newIds, selectedTab)
+                        }
+                    }
+                }
+
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
                     items(posts, key = { it.id }) { post ->
+                        val isOwnPost = currentProfile.username.isNotBlank() &&
+                            post.authorUsername.equals(currentProfile.username, ignoreCase = true)
                         CommunityPostCard(
                             post = post,
+                            isOwnPost = isOwnPost,
                             onLikeClick = {
                                 coroutineScope.launch {
                                     val res = repository.togglePostLike(post.id)
@@ -260,12 +281,53 @@ fun CommunityScreen(
                                 }
                             },
                             onShareClick = {
+                                coroutineScope.launch {
+                                    repository.logPostShare(post.id)
+                                }
                                 val shareIntent = Intent().apply {
                                     action = Intent.ACTION_SEND
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, "Check out ${post.authorDisplayName}'s ride on RYDA: ${post.caption}")
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Ride"))
+                            },
+                            onHideClick = {
+                                coroutineScope.launch {
+                                    repository.hideCommunityPost(post.id).onSuccess {
+                                        posts = posts.filterNot { it.id == post.id }
+                                        android.widget.Toast.makeText(context, "Post hidden", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onDeleteClick = {
+                                coroutineScope.launch {
+                                    repository.deleteCommunityPost(post.id).onSuccess {
+                                        posts = posts.filterNot { it.id == post.id }
+                                        android.widget.Toast.makeText(context, "Post deleted", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, err.message ?: "Failed to delete post", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onReportClick = { reason ->
+                                coroutineScope.launch {
+                                    repository.reportCommunityPost(post.id, reason).onSuccess {
+                                        posts = posts.filterNot { it.id == post.id }
+                                        android.widget.Toast.makeText(context, "Post reported and hidden for admin review", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, err.message ?: "Failed to report post", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onBlockClick = {
+                                coroutineScope.launch {
+                                    repository.blockRider(post.authorId).onSuccess {
+                                        posts = posts.filterNot { it.authorId == post.authorId }
+                                        android.widget.Toast.makeText(context, "Rider blocked", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, err.message ?: "Failed to block rider", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             }
                         )
                     }
@@ -378,14 +440,58 @@ fun CommunityScreen(
     }
 }
 
+private fun formatPostTimestamp(isoString: String): String {
+    if (isoString.isBlank()) return ""
+    return try {
+        val instant = java.time.Instant.parse(isoString)
+        val diffSecs = java.time.Duration.between(instant, java.time.Instant.now()).seconds.coerceAtLeast(0L)
+        when {
+            diffSecs < 60 -> "Just now"
+            diffSecs < 3600 -> "${diffSecs / 60}m ago"
+            diffSecs < 86400 -> "${diffSecs / 3600}h ago"
+            diffSecs < 604800 -> "${diffSecs / 86400}d ago"
+            else -> {
+                val zdt = instant.atZone(java.time.ZoneId.systemDefault())
+                java.time.format.DateTimeFormatter.ofPattern("MMM d").format(zdt)
+            }
+        }
+    } catch (_: Exception) {
+        try {
+            val odt = java.time.OffsetDateTime.parse(isoString)
+            val diffSecs = java.time.Duration.between(odt.toInstant(), java.time.Instant.now()).seconds.coerceAtLeast(0L)
+            when {
+                diffSecs < 60 -> "Just now"
+                diffSecs < 3600 -> "${diffSecs / 60}m ago"
+                diffSecs < 86400 -> "${diffSecs / 3600}h ago"
+                diffSecs < 604800 -> "${diffSecs / 86400}d ago"
+                else -> java.time.format.DateTimeFormatter.ofPattern("MMM d").format(odt)
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+}
+
 @Composable
 fun CommunityPostCard(
     post: CommunityPost,
+    isOwnPost: Boolean = false,
     onFollowClick: () -> Unit,
     onLikeClick: () -> Unit,
     onCommentsClick: () -> Unit,
-    onShareClick: () -> Unit
+    onShareClick: () -> Unit,
+    onHideClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
+    onReportClick: (String) -> Unit = {},
+    onBlockClick: () -> Unit = {}
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var selectedReportReason by remember { mutableStateOf("Spam or misleading") }
+    val timestampLabel = remember(post.createdAt) { formatPostTimestamp(post.createdAt) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -402,7 +508,11 @@ fun CommunityPostCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -434,28 +544,92 @@ fun CommunityPostCard(
                                 )
                             }
                         }
+                        val subMeta = buildString {
+                            append(if (post.authorCity.isNotEmpty()) "${post.authorCity} • Verified Rider" else "Rider")
+                            if (timestampLabel.isNotBlank()) {
+                                append(" • $timestampLabel")
+                            }
+                        }
                         Text(
-                            text = if (post.authorCity.isNotEmpty()) "${post.authorCity} • Verified Rider" else "Rider",
+                            text = subMeta,
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
                     }
                 }
 
-                // Follow Button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (post.isFollowingAuthor) MotoOrange else SurfaceCard)
-                        .clickable { onFollowClick() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = if (post.isFollowingAuthor) "Following" else "Follow",
-                        color = if (post.isFollowingAuthor) Color.White else TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!isOwnPost) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (post.isFollowingAuthor) MotoOrange else SurfaceCard)
+                                .clickable { onFollowClick() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (post.isFollowingAuthor) "Following" else "Follow",
+                                color = if (post.isFollowingAuthor) Color.White else TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Post options",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                            modifier = Modifier.background(CarbonDark)
+                        ) {
+                            if (isOwnPost) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete Post", color = CrimsonRed, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = CrimsonRed) },
+                                    onClick = {
+                                        showMenu = false
+                                        showDeleteDialog = true
+                                    }
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Hide Post", color = TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null, tint = TextSecondary) },
+                                    onClick = {
+                                        showMenu = false
+                                        onHideClick()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Report Post", color = TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = SafetyAmber) },
+                                    onClick = {
+                                        showMenu = false
+                                        showReportDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Block Rider", color = CrimsonRed, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = CrimsonRed) },
+                                    onClick = {
+                                        showMenu = false
+                                        showBlockDialog = true
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -636,18 +810,123 @@ fun CommunityPostCard(
             }
         }
     }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            containerColor = CarbonDark,
+            title = { Text("Delete Post", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete this post? This cannot be undone.", color = TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    onDeleteClick()
+                }) {
+                    Text("Delete", color = CrimsonRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showReportDialog) {
+        val reasons = listOf("Spam or misleading", "Harassment or abuse", "Inappropriate content", "Unsafe riding promotion")
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            containerColor = CarbonDark,
+            title = { Text("Report Post", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Why are you reporting this post?", color = TextSecondary, fontSize = 12.sp)
+                    reasons.forEach { reason ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { selectedReportReason = reason }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedReportReason == reason,
+                                onClick = { selectedReportReason = reason },
+                                colors = RadioButtonDefaults.colors(selectedColor = MotoOrange)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(reason, color = TextPrimary, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showReportDialog = false
+                    onReportClick(selectedReportReason)
+                }) {
+                    Text("Report", color = SafetyAmber, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showBlockDialog) {
+        val authorLabel = post.authorDisplayName.ifEmpty { post.authorUsername }
+        AlertDialog(
+            onDismissRequest = { showBlockDialog = false },
+            containerColor = CarbonDark,
+            title = { Text("Block $authorLabel?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "You will no longer see posts from $authorLabel in your feed.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockDialog = false
+                    onBlockClick()
+                }) {
+                    Text("Block", color = CrimsonRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 fun CreatePostSheetContent(
     completedRides: List<Ride>,
+    clubId: String? = null,
+    clubName: String? = null,
     onPublish: (PostCreateRequest) -> Unit,
     onCancel: () -> Unit
 ) {
     var postType by remember { mutableStateOf("RIDE") }
-    var selectedRideId by remember { mutableStateOf(completedRides.firstOrNull()?.id) }
+    var selectedRideId by remember(completedRides) { mutableStateOf(completedRides.firstOrNull()?.id) }
     var captionText by remember { mutableStateOf("") }
     var selectedPhotoUri by remember { mutableStateOf<String?>(null) }
+
+    val isClubPost = !clubId.isNullOrBlank() && !clubName.isNullOrBlank()
+    val canPublish = if (postType == "RIDE") {
+        selectedRideId != null
+    } else {
+        captionText.isNotBlank() || selectedPhotoUri != null
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -681,7 +960,12 @@ fun CreatePostSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "Create Community Post", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (isClubPost) "Post to $clubName" else "Create Community Post",
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
             IconButton(onClick = onCancel) {
                 Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
             }
@@ -729,6 +1013,8 @@ fun CreatePostSheetContent(
         Text(
             text = if (postType == "RIDE") {
                 "Attach telemetry charts, elevation profiles, and route map from your garage."
+            } else if (isClubPost) {
+                "Share a motorcycle photo, road story, or quick update with $clubName members."
             } else {
                 "Share a motorcycle photo, road story, or quick update with the community."
             },
@@ -740,7 +1026,23 @@ fun CreatePostSheetContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         // If Sharing Ride: pick from completed rides
-        if (postType == "RIDE" && completedRides.isNotEmpty()) {
+        if (postType == "RIDE" && completedRides.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AsphaltBlack)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "No completed rides in your garage yet. Record a ride first or switch to Photo / Thought.",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        } else if (postType == "RIDE" && completedRides.isNotEmpty()) {
             Text(text = "Select Completed Ride", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(4.dp))
             LazyColumn(
@@ -796,8 +1098,8 @@ fun CreatePostSheetContent(
                                 letterSpacing = 1.sp
                             )
                             Text(
-                                text = "Public Post",
-                                color = ForestGreen,
+                                text = if (isClubPost) "Club Post" else "Public Post",
+                                color = if (isClubPost) MotoOrange else ForestGreen,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -894,17 +1196,28 @@ fun CreatePostSheetContent(
                         ride = if (postType == "RIDE") selectedRideId else null,
                         postType = postType,
                         caption = captionText,
-                        imageUrl = selectedPhotoUri ?: ""
+                        imageUrl = selectedPhotoUri ?: "",
+                        clubId = clubId
                     )
                 )
             },
+            enabled = canPublish,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MotoOrange),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MotoOrange,
+                disabledContainerColor = SurfaceCard,
+                disabledContentColor = TextSecondary
+            ),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("PUBLISH TO COMMUNITY", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (isClubPost) "Post to $clubName" else "PUBLISH TO COMMUNITY",
+                color = if (canPublish) Color.White else TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
